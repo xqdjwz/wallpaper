@@ -15,6 +15,7 @@ import { deletePhotos, loadPhotos, makeKey, reconcileStorage } from '../photos';
 import { tgCall, tgSendMediaGroup, tgUpload } from '../telegram';
 import { APP_VERSION, GITHUB_REPO, GITHUB_RAW } from '../version';
 import { newTradeNo, nowSec, randomHex, sha256Hex, slugify } from '../util';
+import { normalizeTags } from '../view';
 
 const MAX_UPLOAD = 25 * 1024 * 1024;
 const MAX_VIDEO = 100 * 1024 * 1024;
@@ -85,7 +86,7 @@ async function buildBackup(env: Env) {
     getSettings(env),
     env.DB.prepare('SELECT * FROM albums ORDER BY id').all(),
     env.DB.prepare(
-      'SELECT id, album_id, hash, sig, w, h, size, mime, media, duration, orientation, source, ext_url, tg_chat, tg_msg, tg_file, views, sort, seq, visible, created_at FROM photos ORDER BY id',
+      'SELECT id, album_id, hash, sig, w, h, size, mime, media, duration, orientation, tags, downloads, views, source, ext_url, tg_chat, tg_msg, tg_file, sort, seq, visible, created_at FROM photos ORDER BY id',
     ).all(),
     env.DB.prepare('SELECT * FROM orders ORDER BY id').all(),
   ]);
@@ -195,8 +196,8 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     const dup = await c.env.DB.prepare('SELECT id FROM albums WHERE slug = ?').bind(slug).first();
     if (dup) slug = slug + '-' + randomHex(2);
     const res = await c.env.DB.prepare(
-      `INSERT INTO albums (slug, title, description, kind, category, cover_photo_id, price, views, sort, visible, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+      `INSERT INTO albums (slug, title, description, kind, category, tags, cover_photo_id, price, views, sort, visible, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
     )
       .bind(
         slug,
@@ -204,6 +205,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
         String(body.description || ''),
         ['image', 'video', 'mixed', 'mobile', 'desktop'].includes(String(body.kind)) ? String(body.kind) : 'image',
         body.category === 'desktop' ? 'desktop' : 'mobile',
+        normalizeTags(body.tags),
         body.coverPhotoId ? num(body.coverPhotoId) : null,
         num(body.price),
         num(body.sort),
@@ -234,6 +236,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
       push('kind', String(body.kind));
     }
     if (body.category !== undefined) push('category', body.category === 'desktop' ? 'desktop' : 'mobile');
+    if (body.tags !== undefined) push('tags', normalizeTags(body.tags));
     if (!sets.length) return c.json({ error: '没有要更新的字段' }, 400);
     vals.push(id);
     await c.env.DB.prepare(`UPDATE albums SET ${sets.join(', ')} WHERE id = ?`)
@@ -328,6 +331,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     const disp = await fileBytes(form.get('display'));
     const poster = await fileBytes(form.get('poster'));
     const title = String(form.get('title') || '').trim().slice(0, 120);
+    const tags = normalizeTags(form.get('tags'));
     const width = num(form.get('w'));
     const height = num(form.get('h'));
     const keepOrig = settings.compress.keepOriginals;
@@ -370,8 +374,8 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     }
 
     const res = await c.env.DB.prepare(
-      `INSERT INTO photos (album_id, hash, sig, w, h, size, orig_key, disp_key, poster_key, title, mime, media, duration, orientation, source, views, sort, seq, visible, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'upload', 0, ?, ?, 1, ?)`,
+      `INSERT INTO photos (album_id, hash, sig, w, h, size, orig_key, disp_key, poster_key, title, mime, media, duration, orientation, tags, source, views, sort, seq, visible, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'upload', 0, ?, ?, 1, ?)`,
     )
       .bind(
         albumId,
@@ -388,6 +392,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
         mediaKind,
         num(form.get('duration')),
         orientation,
+        tags,
         num(form.get('sort')),
         seq,
         nowSec(),
@@ -497,6 +502,10 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     if (body.orientation !== undefined && ['mobile', 'desktop'].includes(String(body.orientation))) {
       sets.push('orientation = ?');
       vals.push(String(body.orientation));
+    }
+    if (body.tags !== undefined) {
+      sets.push('tags = ?');
+      vals.push(normalizeTags(body.tags));
     }
     if (!sets.length) return c.json({ error: '没有要更新的字段' }, 400);
     vals.push(id);
@@ -1275,8 +1284,8 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
         continue;
       }
       const res = await c.env.DB.prepare(
-        `INSERT INTO albums (slug, title, description, kind, category, cover_photo_id, price, views, sort, visible, created_at)
-         VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
+        `INSERT INTO albums (slug, title, description, kind, category, tags, cover_photo_id, price, views, sort, visible, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`,
       )
         .bind(
           slug,
@@ -1284,6 +1293,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
           String(a.description || ''),
           ['image', 'video', 'mixed', 'mobile', 'desktop'].includes(String(a.kind)) ? String(a.kind) : 'image',
           a.category === 'desktop' ? 'desktop' : 'mobile',
+          normalizeTags(a.tags),
           num(a.price),
           num(a.views),
           num(a.sort),
@@ -1307,8 +1317,8 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
       // 只恢复有真实文件的记录（R2 key 还在的）
       if (!p.orig_key && !p.disp_key && !p.tg_file && !p.ext_url) continue;
       await c.env.DB.prepare(
-        `INSERT INTO photos (album_id, hash, sig, w, h, size, orig_key, disp_key, mime, media, duration, orientation, source, ext_url, tg_chat, tg_msg, tg_file, views, sort, seq, visible, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO photos (album_id, hash, sig, w, h, size, orig_key, disp_key, mime, media, duration, orientation, tags, source, ext_url, tg_chat, tg_msg, tg_file, views, sort, seq, visible, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
         .bind(
           albumId,
@@ -1323,6 +1333,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
           String(p.media || 'image'),
           num(p.duration),
           pickOrientation(p.orientation, num(p.w), num(p.h), 'mobile'),
+          normalizeTags(p.tags),
           String(p.source || 'upload'),
           p.ext_url ?? null,
           p.tg_chat ?? null,

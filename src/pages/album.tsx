@@ -1,14 +1,7 @@
 import type { Album, Photo } from '../types';
 import type { SiteSettings } from '../settings';
 import { SideDock, dockScript, ASSET_V, SiteFooter } from './layout';
-import { downloadPath, fmtViews, imgPath, money, overlayStyle, orientationOf, photoName } from '../view';
-
-export interface AlbumCard extends Album {
-  cover_id: number | null;
-  cover_media: string | null;
-  cover_created_at: number | null;
-  total_views: number;
-}
+import { downloadPath, imgPath, money, overlayStyle, orientationOf, photoName, splitTags } from '../view';
 
 export interface PayChannel {
   key: string;
@@ -47,7 +40,32 @@ export function PayUI(props: { albumId: number; channels: PayChannel[] }) {
   );
 }
 
-/** 屏幕图标（用来显示分辨率那一行的「电脑」小图标） */
+/** 设备预览预设（仿截图底部设备条）：key、名称、画面比例；auto 由脚本取当前窗口比例 */
+interface DevicePreset {
+  key: string;
+  label: string;
+  ar: string;
+  default?: boolean;
+}
+
+const DESKTOP_DEVICES: DevicePreset[] = [
+  { key: 'auto', label: '本机屏幕', ar: '' },
+  { key: 'laptop', label: '笔记本', ar: '16 / 10', default: true },
+  { key: 'tablet', label: '平板', ar: '4 / 3' },
+  { key: 'duo', label: '双折叠 Duo', ar: '21 / 10' },
+  { key: 'tri', label: '三折叠', ar: '26 / 10' },
+  { key: 'wide', label: '带鱼屏', ar: '32 / 9' },
+];
+
+const MOBILE_DEVICES: DevicePreset[] = [
+  { key: 'auto', label: '本机屏幕', ar: '' },
+  { key: 'phone', label: '手机', ar: '9 / 19.5', default: true },
+  { key: 'tablet', label: '平板', ar: '3 / 4' },
+  { key: 'duo', label: '双折叠 Duo', ar: '9 / 10' },
+  { key: 'tri', label: '三折叠', ar: '7 / 10' },
+];
+
+/** 屏幕图标（信息卡「分类」那一行） */
 function DeviceIcon(props: { desktop: boolean }) {
   return props.desktop ? (
     <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
@@ -63,25 +81,24 @@ function DeviceIcon(props: { desktop: boolean }) {
 }
 
 /**
- * 壁纸详情页：仿截图布局——左侧大图预览（手机壁纸显示手机框，电脑壁纸显示笔记本框），
- * 右侧信息卡（分类 / 分辨率 / 大小 / 发布时间 / 下载量 / 收藏量）+ 作者条 + 底部操作条（下载 / 收藏 / 评论入口 / 相关推荐）。
- * 不带色系、评论内容、自编辑等。
+ * 壁纸详情页：仿截图布局——左侧设备框大图预览（可切换 笔记本 / 平板 / 双折叠 / 三折叠 / 带鱼屏 等预览效果），
+ * 右侧信息卡（分类 / 分辨率 / 大小 / 发布时间 / 下载量 / 浏览量 + 标签）、作者条、
+ * 底部「下载 / 预览」操作条、使用提示、付费解锁、上一篇 / 下一篇。
  */
 export function AlbumPage(props: {
   settings: SiteSettings;
   album: Album;
   photos: Photo[];
-  prev: AlbumCard | null;
-  next: AlbumCard | null;
+  prevWall: Photo | null;
+  nextWall: Photo | null;
   totalPhotos: number;
   page: number;
   totalPages: number;
   locked: boolean;
   channels: PayChannel[];
   activeId?: number | null;
-  faved?: boolean;
 }) {
-  const { settings, album, photos, prev, next, totalPhotos, locked, channels, activeId, faved } = props;
+  const { settings, album, photos, prevWall, nextWall, totalPhotos, locked, channels, activeId } = props;
   const dir = orientationOf(album);
   const dirText = dir === 'desktop' ? '电脑壁纸' : '手机壁纸';
   const desktop = dir === 'desktop';
@@ -96,6 +113,12 @@ export function AlbumPage(props: {
   const activeIsVideo = active?.media === 'video';
   const activeSrc = active ? imgPath(active) : '';
   const activeSizeMB = active ? Math.max(0.01, active.size / 1024 / 1024).toFixed(2) : '—';
+  const tags = active ? splitTags(active.tags) : [];
+  const devices = desktop ? DESKTOP_DEVICES : MOBILE_DEVICES;
+  const defaultDevice = devices.find((d) => d.default) ?? devices[1] ?? devices[0];
+  const prevName = prevWall ? photoName(album.title, prevWall.seq, 1) : '';
+  const nextName = nextWall ? photoName(album.title, nextWall.seq, 1) : '';
+  const wallHref = (p: Photo) => `/a/${encodeURIComponent(album.slug)}?w=${p.id}`;
 
   const headScript =
     `<script>(function(){` +
@@ -127,29 +150,58 @@ export function AlbumPage(props: {
     `vs.forEach(function(v){io.observe(v);});` +
     `})();</script>`;
 
-  // 下载 / 收藏 / 切图：不刷新页面
+  // 下载计数 + 设备预览切换 + 全屏预览 + 分享
   const actionScript =
     `<script>(function(){` +
     `var root=document.querySelector('[data-shot]');if(!root)return;` +
     `var id=root.getAttribute('data-shot');` +
-    `function toast(m){var el=document.querySelector('.toast');if(!el){el=document.createElement('div');el.className='toast';document.body.appendChild(el);}el.textContent=m;el.className='toast on';clearTimeout(el._t);el._t=setTimeout(function(){el.className='toast';},2000);}` +
-    `document.addEventListener('click',function(e){` +
+    `function toast(m){var el=document.querySelector('.toast');if(!el){el=document.createElement('div');el.className='toast';document.body.appendChild(el);}el.textContent=m;el.className='toast on';clearTimeout(el._t);el._t=setTimeout(function(){el.className='toast';},2200);}` +
     `function fmt(n){return String(n||0).replace(/\\B(?=(\\d{3})+(?!\\d))/g,',');}` +
-    `var dl=e.target.closest?e.target.closest('[data-dl]'):null;if(dl){` +
+
+    /* 下载：不离开页面，下载量 +1 */
+    `document.addEventListener('click',function(e){` +
+    `var dl=e.target.closest?e.target.closest('[data-dl]'):null;if(!dl)return;` +
     `e.preventDefault();var href=dl.getAttribute('href');` +
     `var t=document.querySelector('[data-dl-count]');` +
     `try{fetch('/api/d/'+id,{method:'POST',keepalive:true}).then(function(r){return r.json();}).then(function(d){` +
     `if(t&&d&&typeof d.downloads==='number')t.textContent=fmt(d.downloads);}).catch(function(){});}catch(x){}` +
     `setTimeout(function(){var a=document.createElement('a');a.href=href;a.setAttribute('download','');a.style.display='none';document.body.appendChild(a);a.click();setTimeout(function(){a.remove();},400);},80);` +
-    `return;}` +
-    `var fv=e.target.closest?e.target.closest('[data-fav]'):null;if(!fv)return;e.preventDefault();` +
-    `fetch('/api/fav/'+id,{method:'POST',credentials:'same-origin'}).then(function(r){return r.json();}).then(function(d){` +
-    `if(!d||d.error){toast('收藏失败');return;}` +
-    `fv.classList.toggle('on',!!d.faved);` +
-    `var c=fv.querySelector('[data-fav-count]');if(c)c.textContent=d.favs>0?d.favs:'';` +
-    `var tot=document.querySelector('[data-fav-total]');if(tot)tot.textContent=fmt(d.favs);` +
-    `toast(d.faved?'已收藏':'已取消收藏');}).catch(function(){toast('收藏失败');});` +
     `});` +
+
+    /* 设备预览切换（笔记本 / 平板 / 双折叠 / 三折叠 / 带鱼屏 / 本机屏幕） */
+    `var frame=document.querySelector('[data-frame]');` +
+    `var chips=[].slice.call(document.querySelectorAll('[data-device-chip]'));` +
+    `function viewportAr(){return (window.innerWidth/Math.max(1,window.innerHeight)).toFixed(4);}` +
+    `function setDevice(key,ar){if(!frame)return;` +
+    `frame.setAttribute('data-device',key);` +
+    `frame.style.setProperty('--ar',key==='auto'?viewportAr():(ar||'16 / 10'));` +
+    `chips.forEach(function(c){var on=c.getAttribute('data-device-chip')===key;c.classList.toggle('on',on);c.setAttribute('aria-pressed',on?'true':'false');});}` +
+    `document.addEventListener('click',function(e){var chip=e.target.closest?e.target.closest('[data-device-chip]'):null;if(!chip)return;` +
+    `setDevice(chip.getAttribute('data-device-chip'),chip.getAttribute('data-ar')||'');});` +
+    `window.addEventListener('resize',function(){if(frame&&frame.getAttribute('data-device')==='auto')frame.style.setProperty('--ar',viewportAr());});` +
+
+    /* 全屏预览：壁纸铺满整个屏幕，右侧显示分享 */
+    `var layer=document.getElementById('preview-layer');` +
+    `var pv=layer?layer.querySelector('video'):null;` +
+    `function closePreview(){if(!layer)return;` +
+    `if(document.fullscreenElement){try{document.fullscreenElement===layer&&document.exitFullscreen();}catch(x){}}` +
+    `layer.hidden=true;document.documentElement.classList.remove('preview-open');if(pv){try{pv.pause();}catch(x){}}}` +
+    `function openPreview(){if(!layer)return;layer.hidden=false;document.documentElement.classList.add('preview-open');` +
+    `if(pv){try{pv.currentTime=0;var pr2=pv.play();if(pr2&&pr2.catch)pr2.catch(function(){});}catch(x){}}` +
+    `try{var pr=layer.requestFullscreen&&layer.requestFullscreen();if(pr&&pr.catch)pr.catch(function(){});}catch(x){}}` +
+    `document.addEventListener('click',function(e){` +
+    `if(e.target.closest&&e.target.closest('[data-preview]')){openPreview();return;}` +
+    `if(e.target.closest&&e.target.closest('[data-preview-close]')){closePreview();return;}});` +
+    `document.addEventListener('fullscreenchange',function(){if(!document.fullscreenElement&&layer&&!layer.hidden){layer.hidden=true;document.documentElement.classList.remove('preview-open');if(pv){try{pv.pause();}catch(x){}}}});` +
+    `document.addEventListener('keydown',function(e){if(e.key==='Escape'&&layer&&!layer.hidden)closePreview();});` +
+
+    /* 分享：优先系统分享，其次复制链接 */
+    `document.addEventListener('click',function(e){` +
+    `var sh=e.target.closest?e.target.closest('[data-share]'):null;if(!sh)return;` +
+    `var url=location.href;var title=document.title;` +
+    `if(navigator.share){navigator.share({title:title,url:url}).catch(function(){});return;}` +
+    `if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(function(){toast('链接已复制，去分享给朋友吧');}).catch(function(){toast('复制失败，请手动复制地址栏链接');});return;}` +
+    `toast('请复制地址栏链接分享');});` +
     `})();</script>`;
 
   const pageHref = (p: number) => (p <= 1 ? `/a/${album.slug}` : `/a/${album.slug}?page=${p}`);
@@ -164,8 +216,6 @@ export function AlbumPage(props: {
         <meta name="theme-color" content="#0b0b0c" />
         <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
         <link rel="stylesheet" href={`/styles.css?v=${ASSET_V}`} />
-        {prev ? <link rel="prev" href={`/a/${prev.slug}`} /> : null}
-        {next ? <link rel="next" href={`/a/${next.slug}`} /> : null}
       </head>
       <body class={`page-album page-wall wall-${dir} ${settings.antiCopy.enabled ? 'anti-copy' : ''}`}>
         <div class="prog-rail">
@@ -200,74 +250,103 @@ export function AlbumPage(props: {
             </div>
           ) : (
             <div class={`wall-detail${locked ? ' is-locked' : ''}`} data-shot={active.id}>
-              {/* 左：预览区 */}
+              {/* 左：设备预览区 */}
               <section class="wall-stage">
-                <div class={`wall-frame wall-frame-${dir}`}>
-                  {activeIsVideo ? (
-                    <video
-                      class="wall-media"
-                      src={activeSrc}
-                      poster={`/p/${active.id}/${active.created_at}`}
-                      autoplay
-                      loop
-                      muted
-                      playsinline
-                      controls
-                      preload="auto"
-                      controlslist="nodownload"
-                      disablepictureinpicture
-                      title={activeName}
-                      data-live="1"
-                    ></video>
-                  ) : (
-                    <img
-                      class="wall-media"
-                      src={activeSrc}
-                      alt={activeName}
-                      title={activeName}
-                      width={activeW}
-                      height={activeH}
-                      loading="eager"
-                      decoding="async"
-                      fetchpriority="high"
-                      draggable="false"
-                    />
-                  )}
+                <div
+                  class={`wall-frame wall-frame-${dir}`}
+                  data-frame
+                  data-device={defaultDevice.key}
+                  style={`--ar:${defaultDevice.ar || (desktop ? '16 / 10' : '9 / 19.5')}`}
+                >
+                  <div class="wall-screen">
+                    {activeIsVideo ? (
+                      <video
+                        class="wall-media"
+                        src={activeSrc}
+                        poster={`/p/${active.id}/${active.created_at}`}
+                        autoplay
+                        loop
+                        muted
+                        playsinline
+                        controls
+                        preload="auto"
+                        controlslist="nodownload"
+                        disablepictureinpicture
+                        title={activeName}
+                        data-live="1"
+                      ></video>
+                    ) : (
+                      <img
+                        class="wall-media"
+                        src={activeSrc}
+                        alt={activeName}
+                        title={activeName}
+                        width={activeW}
+                        height={activeH}
+                        loading="eager"
+                        decoding="async"
+                        fetchpriority="high"
+                        draggable="false"
+                      />
+                    )}
+                    {overlay ? (
+                      <span class="wm-layer" style={`background-image:${wmBg}`} aria-hidden="true"></span>
+                    ) : null}
+                  </div>
                   {activeIsVideo ? <span class="shot-badge">动态壁纸</span> : null}
-                  {overlay ? (
-                    <span class="wm-layer" style={`background-image:${wmBg}`} aria-hidden="true"></span>
-                  ) : null}
                 </div>
 
-                <div class="wall-thumbs" aria-label="更多壁纸">
-                  {photos.map((p, i) => {
-                    const nm = photoName(album.title, p.seq, i + 1);
-                    const on = p.id === active.id;
-                    return (
-                      <a
-                        class={`wall-thumb${dir === 'mobile' ? ' wall-thumb-mobile' : ''}${on ? ' on' : ''}`}
-                        href={`/a/${encodeURIComponent(album.slug)}?w=${p.id}`}
-                        title={nm}
-                        aria-current={on ? 'true' : undefined}
-                      >
-                        <img
-                          src={p.media === 'video' ? `/p/${p.id}/${p.created_at}` : imgPath(p)}
-                          alt={nm}
-                          loading="lazy"
-                          decoding="async"
-                        />
-                      </a>
-                    );
-                  })}
+                {/* 设备预览切换条：笔记本 / 平板 / 双折叠 Duo / 三折叠 / 带鱼屏 … */}
+                <div class="device-bar" role="group" aria-label="切换预览设备">
+                  {devices.map((d) => (
+                    <button
+                      class={`device-chip${d.key === defaultDevice.key ? ' on' : ''}`}
+                      type="button"
+                      data-device-chip={d.key}
+                      data-ar={d.ar}
+                      aria-pressed={d.key === defaultDevice.key ? 'true' : 'false'}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
                 </div>
+
+                {photos.length > 1 ? (
+                  <div class="wall-thumbs" aria-label="更多壁纸">
+                    {photos.map((p, i) => {
+                      const nm = photoName(album.title, p.seq, i + 1);
+                      const on = p.id === active.id;
+                      return (
+                        <a
+                          class={`wall-thumb${dir === 'mobile' ? ' wall-thumb-mobile' : ''}${on ? ' on' : ''}`}
+                          href={wallHref(p)}
+                          title={nm}
+                          aria-current={on ? 'true' : undefined}
+                        >
+                          <img
+                            src={p.media === 'video' ? `/p/${p.id}/${p.created_at}` : imgPath(p)}
+                            alt={nm}
+                            loading="lazy"
+                            decoding="async"
+                          />
+                        </a>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </section>
 
-              {/* 右：信息区 */}
+              {/* 右：信息与操作 */}
               <aside class="wall-side">
                 <div class="wall-info-card">
                   <div class="wall-tags">
                     <span class="wall-tag">#{album.title}</span>
                     {activeIsVideo ? <span class="wall-tag live">动态</span> : null}
+                    {tags.map((t) => (
+                      <a class="wall-tag tag" href={`/search?q=${encodeURIComponent(t)}`}>
+                        #{t}
+                      </a>
+                    ))}
                   </div>
 
                   <dl class="wall-facts">
@@ -286,13 +365,15 @@ export function AlbumPage(props: {
                         </svg>
                         分辨率
                       </dt>
-                      <dd>{activeW}×{activeH}</dd>
+                      <dd>
+                        {activeW}×{activeH}
+                      </dd>
                     </div>
                     <div class="wall-fact">
                       <dt>
                         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
                           <rect x="4" y="4" width="16" height="16" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.6" />
-                          <path d="M8 9h8M8 13h8M8 17h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+                          <path d="M8 9h8M8 13h8M8 17h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
                         </svg>
                         大小
                       </dt>
@@ -320,11 +401,12 @@ export function AlbumPage(props: {
                     <div class="wall-fact">
                       <dt>
                         <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
-                          <path d="M12 4.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.9l5.4-.8z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                          <path d="M2.4 12S6 5.6 12 5.6 21.6 12 21.6 12 18 18.4 12 18.4 2.4 12 2.4 12z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+                          <circle cx="12" cy="12" r="2.7" fill="none" stroke="currentColor" stroke-width="1.5" />
                         </svg>
-                        收藏量
+                        浏览量
                       </dt>
-                      <dd data-fav-total>{fmtCount(active.favs ?? 0)}</dd>
+                      <dd>{fmtCount(active.views ?? 0)}</dd>
                     </div>
                   </dl>
 
@@ -345,44 +427,33 @@ export function AlbumPage(props: {
                   </div>
                 </div>
 
-                {/* 底部操作条：下载 / 收藏 / 更多（评论入口） / 相关推荐 */}
+                {/* 底部操作条：下载 / 预览 */}
                 <div class="wall-actions">
-                  <a
-                    class="wall-act wall-act-download"
-                    href={downloadPath(active)}
-                    download
-                    data-dl="1"
-                    aria-label="下载"
-                  >
+                  <a class="wall-act wall-act-download" href={downloadPath(active)} download data-dl="1" aria-label="下载">
                     <span>下载</span>
                     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
                       <path d="M12 4.5v10M7.6 10.6L12 15l4.4-4.4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
                     </svg>
                   </a>
-                  <button
-                    class={`wall-act wall-act-icon${faved ? ' on' : ''}`}
-                    type="button"
-                    data-fav="1"
-                    aria-label="收藏"
-                    title="收藏"
-                  >
-                    <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
-                      <path d="M12 4.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.9l5.4-.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                  <button class="wall-act wall-act-preview" type="button" data-preview aria-label="预览" title="全屏预览">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                      <path d="M2.4 12S6 5.6 12 5.6 21.6 12 21.6 12 18 18.4 12 18.4 2.4 12 2.4 12z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+                      <circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.7" />
                     </svg>
-                    <span class="wall-act-count" data-fav-count>
-                      {(active.favs ?? 0) > 0 ? active.favs : ''}
-                    </span>
+                    <span>预览</span>
                   </button>
-                  <a class="wall-act wall-act-icon" href={photos.length > 1 ? '#wall-more' : `/${dir === 'desktop' ? 'desktop' : ''}`} aria-label="更多" title="更多">
-                    <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
-                      <path d="M20 12c0 4.4-3.6 8-8 8-1.4 0-2.7-.4-3.9-1L4 20l1-4.1A8 8 0 1120 12z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-                      <path d="M8.6 12h.01M12 12h.01M15.4 12h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-                    </svg>
-                    <span class="wall-act-count">{photos.length}</span>
-                  </a>
-                  <a class="wall-act wall-act-pill" href={photos.length > 1 ? '#wall-more' : `/${dir === 'desktop' ? 'desktop' : ''}`}>
-                    <span>相关推荐</span>
-                  </a>
+                </div>
+
+                {/* 下载按钮下面的使用提示 */}
+                <div class="wall-notes">
+                  <h3 class="wall-notes-title">使用提示</h3>
+                  <ol class="wall-notes-list">
+                    <li>购买后资源仅限个人欣赏使用，禁止二次售卖、分发商用。</li>
+                    <li>未经授权不得用于广告、印刷、产品包装等任何商业用途。</li>
+                    <li>请勿将壁纸上传到其他素材站、网盘群、公众号等渠道二次传播。</li>
+                    <li>资源为虚拟商品，购买后不支持退款，下载前请确认分辨率与设备是否匹配。</li>
+                    <li>如壁纸失效或涉及版权问题，请通过「关于我们」联系站长处理。</li>
+                  </ol>
                 </div>
 
                 {locked ? (
@@ -405,37 +476,61 @@ export function AlbumPage(props: {
             </div>
           )}
 
-          {/* 相关推荐：同类的其它壁纸 */}
-          {photos.length > 1 && !locked ? (
-            <section class="wall-more" id="wall-more">
-              <h2 class="wall-more-title">
-                相关推荐
-                <span class="cat-count">{totalPhotos} 张</span>
-              </h2>
-              <div class={`wall-grid wall-${dir}`}>
-                {photos
-                  .filter((p) => p.id !== active?.id)
-                  .map((p, i) => {
-                    const nm = photoName(album.title, p.seq, i + 1);
-                    return (
-                      <a class={`wall-item wall-${dir}`} href={`/a/${encodeURIComponent(album.slug)}?w=${p.id}`} title={nm}>
-                        {p.media === 'video' ? (
-                          <>
-                            <img src={`/p/${p.id}/${p.created_at}`} alt={nm} loading="lazy" decoding="async" />
-                            <span class="wall-live">动态</span>
-                          </>
-                        ) : (
-                          <img src={imgPath(p)} alt={nm} loading="lazy" decoding="async" />
-                        )}
-                        <span class="wall-info">
-                          <span class="wall-name">{nm}</span>
-                          <span class="wall-meta">{p.w && p.h ? `${p.w}×${p.h}` : ''}</span>
-                        </span>
-                      </a>
-                    );
-                  })}
-              </div>
-            </section>
+          {/* 上一篇 / 下一篇（取代相关推荐） */}
+          {photos.length > 0 && active ? (
+            <nav class="wall-pager" aria-label="上一篇 / 下一篇">
+              {prevWall ? (
+                <a class="pager-card pager-prev" href={wallHref(prevWall)}>
+                  <span class="pager-thumb">
+                    <img
+                      src={prevWall.media === 'video' ? `/p/${prevWall.id}/${prevWall.created_at}` : imgPath(prevWall)}
+                      alt={prevName}
+                      loading="lazy"
+                    />
+                  </span>
+                  <span class="pager-text">
+                    <span class="pager-label">← 上一篇</span>
+                    <span class="pager-title">{prevName}</span>
+                    <span class="pager-views">
+                      {prevWall.w && prevWall.h ? `${prevWall.w}×${prevWall.h}` : dirText}
+                    </span>
+                  </span>
+                </a>
+              ) : (
+                <span class="pager-card pager-empty pager-prev">
+                  <span class="pager-text">
+                    <span class="pager-label">← 上一篇</span>
+                    <span class="pager-title">已是第一篇</span>
+                  </span>
+                </span>
+              )}
+
+              {nextWall ? (
+                <a class="pager-card pager-next" href={wallHref(nextWall)}>
+                  <span class="pager-text">
+                    <span class="pager-label">下一篇 →</span>
+                    <span class="pager-title">{nextName}</span>
+                    <span class="pager-views">
+                      {nextWall.w && nextWall.h ? `${nextWall.w}×${nextWall.h}` : dirText}
+                    </span>
+                  </span>
+                  <span class="pager-thumb">
+                    <img
+                      src={nextWall.media === 'video' ? `/p/${nextWall.id}/${nextWall.created_at}` : imgPath(nextWall)}
+                      alt={nextName}
+                      loading="lazy"
+                    />
+                  </span>
+                </a>
+              ) : (
+                <span class="pager-card pager-empty pager-next">
+                  <span class="pager-text">
+                    <span class="pager-label">下一篇 →</span>
+                    <span class="pager-title">已是最后一篇</span>
+                  </span>
+                </span>
+              )}
+            </nav>
           ) : null}
 
           {!locked && props.totalPages > 1 ? (
@@ -464,6 +559,45 @@ export function AlbumPage(props: {
         </main>
 
         <SideDock />
+
+        {/* 全屏预览层：壁纸铺满整个屏幕，右侧是分享 */}
+        {active ? (
+          <div class="preview-layer" id="preview-layer" hidden role="dialog" aria-modal="true" aria-label="全屏预览">
+            <div class="preview-stage">
+              {activeIsVideo ? (
+                <video
+                  class="preview-media"
+                  src={activeSrc}
+                  poster={`/p/${active.id}/${active.created_at}`}
+                  autoplay
+                  loop
+                  playsinline
+                  controls
+                  controlslist="nodownload"
+                  disablepictureinpicture
+                ></video>
+              ) : (
+                <img class="preview-media" src={activeSrc} alt={activeName} draggable="false" />
+              )}
+            </div>
+            <div class="preview-top">
+              <button class="preview-close" type="button" data-preview-close>
+                ✕ 退出预览
+              </button>
+              <span class="preview-name">{activeName}</span>
+            </div>
+            <button class="preview-share" type="button" data-share aria-label="分享" title="分享">
+              <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                <circle cx="18" cy="5.5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.7" />
+                <circle cx="6" cy="12" r="2.6" fill="none" stroke="currentColor" stroke-width="1.7" />
+                <circle cx="18" cy="18.5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.7" />
+                <path d="M8.4 10.8l7.2-4M8.4 13.2l7.2 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+              </svg>
+              <span>分享</span>
+            </button>
+            <p class="preview-tip">已铺满全屏预览 · 实际效果以设备屏幕为准</p>
+          </div>
+        ) : null}
 
         <div
           dangerouslySetInnerHTML={{
@@ -519,10 +653,15 @@ export function PaywallPage(props: {
           <a class="brand" href="/" aria-label={settings.siteName}>
             <span class="brand-name">{settings.siteName}</span>
           </a>
-          <nav class="site-nav">
-            <a href="/">手机壁纸</a>
-            <a href="/desktop">电脑壁纸</a>
+          <nav class="cat-nav cat-nav-inline" aria-label="壁纸类目">
+            <a class={`cat-nav-link${dir === 'mobile' ? ' on' : ''}`} href="/">
+              手机壁纸
+            </a>
+            <a class={`cat-nav-link${dir === 'desktop' ? ' on' : ''}`} href="/desktop">
+              电脑壁纸
+            </a>
           </nav>
+          <span class="head-spacer"></span>
         </header>
         <main class="paywall">
           {cover ? <img class="paywall-cover" src={cover} alt="" aria-hidden="true" /> : null}

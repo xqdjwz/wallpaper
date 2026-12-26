@@ -10,7 +10,11 @@
 
 | 需求 | 实现 |
 | --- | --- |
-| 手机壁纸 / 电脑壁纸 2 个类目 | `albums.category = mobile / desktop`，首页固定按两大类目分组；类目页 `/a/:slug` 列出该类目全部壁纸 |
+| 手机壁纸 / 电脑壁纸 2 个类目 | `albums.category = mobile / desktop`；置顶菜单栏两个胶囊切换，首页 `/` 只显示手机壁纸、`/desktop` 只显示电脑壁纸，不再上下堆两个类目 |
+| 壁纸详情页（仿截图） | `/a/:slug?w=<id>`：左侧设备框预览 + 设备切换条（本机屏幕 / 笔记本 / 平板 / 双折叠 Duo / 三折叠 / 带鱼屏；手机壁纸为 本机屏幕 / 手机 / 平板 / 双折叠 / 三折叠），右侧信息卡（分类、分辨率、大小、发布时间、下载量、浏览量、标签）+ 作者条 |
+| 预览 / 分享 | 详情页「预览」把壁纸铺满整个屏幕（全屏预览层，动态壁纸同步播放），预览右侧是分享（系统分享 / 复制链接）；没有收藏、评论、色系、自编辑 |
+| 使用提示 / 上一篇下一篇 | 下载按钮下面列出使用提示；页面底部是上一篇 / 下一篇（取代相关推荐） |
+| 标签与搜索 | 类目、壁纸都支持标签（后台「上传壁纸」可带标签、「壁纸管理 → 改标签」批量改）；`/search?q=` 按壁纸名称、标题、标签、类目名搜索，空格分词多个词同时命中 |
 | 壁纸完美呈现，上下不漏黑边 | 每张壁纸按自身宽高 `width/height` + `width:100%; height:auto` 铺满容器，原比例完整显示，不再用 `100dvh` 固定高度，壁纸外没有任何黑框 |
 | 手机壁纸（竖屏） | 详情页居中显示、宽度上限 560px，圆角卡片；图片本身不裁切 |
 | 电脑壁纸（横屏） | 详情页全宽铺满，原比例完整显示 |
@@ -18,7 +22,8 @@
 | 上传时打水印（文字 + 位置） | 浏览器 canvas 烧录，9 个位置、透明度、字号、颜色、阴影可调（默认关闭，壁纸站一般不需要） |
 | 照片去重 | 原图 SHA-256 唯一索引 + 视觉指纹，重复的返回 `duplicate` 跳过 |
 | 压缩格式 | WebP / JPEG / AVIF + 质量 + 最大宽度，浏览器端压缩后再上传 |
-| 一键下载原图 | 每张壁纸右下角下载按钮 → `/w/:id/:token`（带 `Content-Disposition: attachment`） |
+| 一键下载原图 | 详情页「下载」按钮 → `/w/:id/:token`（带 `Content-Disposition: attachment`），页面不跳转，下载量 +1 |
+| 浏览量 | 每次打开某张壁纸的详情页，该壁纸浏览量 +1（信息卡「浏览量」显示） |
 | 付费类目 / 发卡 | 类目价格 > 0 即付费：免费试看 N 张，支付宝当面付 / 彩虹易支付 / HashPay 扫码解锁，订单后台管理 |
 | 防复制 / 防下载 | 禁右键、禁拖拽、禁选择、页面叠水印、可开防盗链（默认关闭，壁纸站允许下载） |
 | 懒加载 | 原生 `loading="lazy"`，首屏前 6 张 eager；后台可关 |
@@ -41,8 +46,9 @@ npx wrangler r2 bucket create wallpaper
 npx wrangler d1 create wallpaper
 #   把输出的 database_id 填进 wrangler.jsonc 的 d1_databases[0].database_id
 
-# 2) 建表（单文件全量，新建库一次即可）
+# 2) 建表（0001 是全量最新结构，新建库跑这一条即可）
 npm run db:remote
+#    已有旧库升级：按需补跑 migrations/0002_stats.sql、migrations/0003_tags.sql
 
 # 3) 部署
 npm run deploy
@@ -100,7 +106,7 @@ src/
   photos.ts          删除同步、R2/Telegram 核对
   pages/             layout / home / album / admin（服务端渲染）
   settings.ts        站点设置（默认值 + 深合并 + 存 D1）
-  view.ts            壁纸地址、方向判断、格式化工具
+  view.ts            壁纸地址、方向判断、标签拆分、格式化工具
   util.ts            WebCrypto：SHA-256、HMAC、MD5、RSA 签名验签、Base64
 public/
   styles.css         前台样式（壁纸网格、类目页、下载按钮）
@@ -108,7 +114,9 @@ public/
   admin.js           后台单页逻辑（含浏览器端压缩 / 水印 / 自动归类）
   pay.js             付费页下单与二维码轮询
   vendor/qrcode.js   二维码生成（MIT）
-migrations/0001_init.sql（全量）
+migrations/0001_init.sql（全量，含 tags / downloads）
+  migrations/0002_stats.sql（旧库升级：下载量、收藏字段）
+  migrations/0003_tags.sql（旧库升级：标签列）
 ```
 
 ## 四、注意事项

@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS albums (
   cover_photo_id INTEGER,
   kind           TEXT NOT NULL DEFAULT 'image',  -- image | video | mixed
   category       TEXT NOT NULL DEFAULT 'mobile', -- mobile 手机壁纸 | desktop 电脑壁纸
+  tags           TEXT NOT NULL DEFAULT '',       -- 类目标签，逗号分隔
   price          INTEGER NOT NULL DEFAULT 0,      -- 单位：分，0 = 免费
   views          INTEGER NOT NULL DEFAULT 0,
   sort           INTEGER NOT NULL DEFAULT 0,
@@ -48,12 +49,14 @@ CREATE TABLE IF NOT EXISTS photos (
   media       TEXT NOT NULL DEFAULT 'image',      -- image | video
   duration    INTEGER NOT NULL DEFAULT 0,         -- 视频时长（秒）
   orientation TEXT NOT NULL DEFAULT '',           -- mobile 竖屏手机壁纸 | desktop 横屏电脑壁纸
+  tags        TEXT NOT NULL DEFAULT '',           -- 标签，逗号分隔，用于搜索
   source      TEXT NOT NULL DEFAULT 'upload',     -- upload | link | telegram | scrape
   ext_url     TEXT,                               -- 外链地址
   tg_chat     TEXT,
   tg_msg      INTEGER,
   tg_file     TEXT,
-  views       INTEGER NOT NULL DEFAULT 0,
+  views       INTEGER NOT NULL DEFAULT 0,         -- 浏览量
+  downloads   INTEGER NOT NULL DEFAULT 0,         -- 下载量
   sort        INTEGER NOT NULL DEFAULT 0,
   seq         INTEGER NOT NULL DEFAULT 0,         -- 类目内编号：01、02、03…
   visible     INTEGER NOT NULL DEFAULT 1,
@@ -93,12 +96,3 @@ CREATE TABLE IF NOT EXISTS views_daily (
   count    INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, album_id)
 );
-
--- 收藏记录（按浏览器令牌去重，取消收藏时删除）
-CREATE TABLE IF NOT EXISTS favorites (
-  photo_id   INTEGER NOT NULL,
-  buyer      TEXT NOT NULL,
-  created_at INTEGER NOT NULL,
-  PRIMARY KEY (photo_id, buyer)
-);
-CREATE INDEX IF NOT EXISTS idx_favorites_buyer ON favorites(buyer, created_at DESC);

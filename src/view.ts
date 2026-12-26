@@ -100,3 +100,27 @@ export function photoName(albumTitle: string, seq: number, fallback = 1): string
 export function guessOrientation(w: number, h: number): Orientation {
   return h > w ? 'mobile' : 'desktop';
 }
+
+/** 标签拆分：逗号 / 顿号 / 空格分隔，去掉开头的 #，最多 12 个 */
+export function splitTags(input: string | null | undefined): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of String(input || '').split(/[,，、\s]+/)) {
+    const t = raw.trim().replace(/^#+/, '');
+    if (!t || seen.has(t.toLowerCase())) continue;
+    seen.add(t.toLowerCase());
+    out.push(t.slice(0, 20));
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
+/** 标签规范化成存库用的逗号分隔串 */
+export function normalizeTags(input: unknown): string {
+  return splitTags(String(input ?? '')).join(',');
+}
+
+/** 搜索框提交到 /search 的关键词清洗 */
+export function cleanQuery(q: string | null | undefined): string {
+  return String(q || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+}

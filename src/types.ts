@@ -14,6 +14,7 @@ export interface Album {
   cover_key: string | null;
   kind: string;
   category: string;
+  tags: string;
   price: number;
   views: number;
   sort: number;
@@ -36,6 +37,7 @@ export interface Photo {
   mime: string;
   media: string;
   orientation: string;
+  tags: string;
   duration: number;
   source: string;
   ext_url: string | null;

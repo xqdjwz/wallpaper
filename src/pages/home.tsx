@@ -1,8 +1,7 @@
-import type { Photo } from '../types';
+import type { Album, Photo } from '../types';
 import type { SiteSettings } from '../settings';
 import { Shell } from './layout';
 import { fmtViews, imgPath, money, orientationOf, photoName, posterPath } from '../view';
-import type { Album } from '../types';
 
 export interface CatAlbum extends Album {
   cover_id: number | null;
@@ -12,11 +11,100 @@ export interface CatAlbum extends Album {
   photo_count: number;
 }
 
-/** 壁纸卡片数据（首页网格用） */
+/** 壁纸卡片数据（首页 / 搜索网格用） */
 export interface WallCard extends Photo {
   album_slug: string;
   album_title: string;
   album_price: number;
+  album_category?: string;
+}
+
+/** 卡片方向：壁纸自己的方向优先，其次看所属类目 */
+function cardDir(p: WallCard): 'mobile' | 'desktop' {
+  if (p.orientation === 'mobile' || p.orientation === 'desktop') return p.orientation;
+  return orientationOf({ orientation: p.orientation, category: p.album_category });
+}
+
+/** 壁纸卡片（首页类目网格与搜索结果共用）：原比例完整显示，不裁切不留黑边 */
+function WallCards(props: { walls: WallCard[]; lazy: boolean }) {
+  const { walls, lazy } = props;
+  return (
+    <>
+      {walls.map((p, i) => {
+        const dir = cardDir(p);
+        const name = p.title || photoName(p.album_title, p.seq, i + 1);
+        const href = `/a/${encodeURIComponent(p.album_slug)}?w=${p.id}`;
+        const tags = String(p.tags || '')
+          .split(',')
+          .filter(Boolean)
+          .map((t) => '#' + t)
+          .join(' ');
+        return (
+          <a
+            class={`wall-item wall-${dir}`}
+            href={href}
+            title={`${name}${p.w && p.h ? ` · ${p.w}×${p.h}` : ''}${tags ? ' · ' + tags : ''}`}
+          >
+            {p.media === 'video' ? (
+              <>
+                <img
+                  src={posterPath(p)}
+                  alt={name}
+                  width={p.w || undefined}
+                  height={p.h || undefined}
+                  loading={lazy && i > 5 ? 'lazy' : 'eager'}
+                  decoding="async"
+                  draggable="false"
+                />
+                <span class="wall-live">动态</span>
+              </>
+            ) : (
+              <img
+                src={imgPath(p)}
+                alt={name}
+                width={p.w || undefined}
+                height={p.h || undefined}
+                loading={lazy && i > 5 ? 'lazy' : 'eager'}
+                decoding="async"
+                draggable="false"
+              />
+            )}
+            <span class="wall-info">
+              <span class="wall-name">{name}</span>
+              <span class="wall-meta">
+                {p.w && p.h ? `${p.w}×${p.h}` : ''}
+                {p.media === 'video' ? ' · 动态' : ''}
+              </span>
+            </span>
+          </a>
+        );
+      })}
+    </>
+  );
+}
+
+/** 搜索框（类目页与搜索页共用） */
+function SearchBox(props: { q: string; placeholder: string }) {
+  return (
+    <form class="search cat-search" method="get" action="/search" role="search">
+      <svg class="search-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+        <circle cx="9" cy="9" r="5.6" fill="none" stroke="currentColor" stroke-width="1.5" />
+        <path d="M13.2 13.2L17 17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+      </svg>
+      <input
+        class="search-input"
+        type="search"
+        name="q"
+        value={props.q}
+        placeholder={props.placeholder}
+        autocomplete="off"
+        aria-label="搜索壁纸"
+      />
+      <button class="search-btn" type="submit">
+        搜索
+      </button>
+    </form>
+  );
 }
 
 /**
@@ -81,24 +169,7 @@ export function HomePage(props: {
             {album?.description ? <p class="cat-hero-desc">{album.description}</p> : null}
           </div>
 
-          <form class="search cat-search" method="get" action={cat === 'desktop' ? '/desktop' : '/'} role="search">
-            <svg class="search-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-              <circle cx="9" cy="9" r="5.6" fill="none" stroke="currentColor" stroke-width="1.5" />
-              <path d="M13.2 13.2L17 17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-            </svg>
-            <input
-              class="search-input"
-              type="search"
-              name="q"
-              value={q}
-              placeholder={`搜索${catText}…`}
-              autocomplete="off"
-              aria-label="搜索"
-            />
-            <button class="search-btn" type="submit">
-              搜索
-            </button>
-          </form>
+          <SearchBox q={q} placeholder={`搜索${catText}的名称、标题、标签…`} />
         </section>
 
         {q ? (
@@ -131,50 +202,7 @@ export function HomePage(props: {
           </div>
         ) : (
           <div class={`wall-grid wall-${cat}`}>
-            {walls.map((p, i) => {
-              const dir = orientationOf(p);
-              const name = p.title || photoName(p.album_title, p.seq, i + 1);
-              const href = `/a/${encodeURIComponent(p.album_slug)}?w=${p.id}`;
-              return (
-                <a
-                  class={`wall-item wall-${dir}`}
-                  href={href}
-                  title={`${name}${p.w && p.h ? ` · ${p.w}×${p.h}` : ''}`}
-                >
-                  {p.media === 'video' ? (
-                    <>
-                      <img
-                        src={posterPath(p)}
-                        alt={name}
-                        width={p.w || undefined}
-                        height={p.h || undefined}
-                        loading={settings.lazy && i > 5 ? 'lazy' : 'eager'}
-                        decoding="async"
-                        draggable="false"
-                      />
-                      <span class="wall-live">动态</span>
-                    </>
-                  ) : (
-                    <img
-                      src={imgPath(p)}
-                      alt={name}
-                      width={p.w || undefined}
-                      height={p.h || undefined}
-                      loading={settings.lazy && i > 5 ? 'lazy' : 'eager'}
-                      decoding="async"
-                      draggable="false"
-                    />
-                  )}
-                  <span class="wall-info">
-                    <span class="wall-name">{name}</span>
-                    <span class="wall-meta">
-                      {p.w && p.h ? `${p.w}×${p.h}` : ''}
-                      {p.media === 'video' ? ' · 动态' : ''}
-                    </span>
-                  </span>
-                </a>
-              );
-            })}
+            <WallCards walls={walls} lazy={settings.lazy} />
           </div>
         )}
 
@@ -199,6 +227,64 @@ export function HomePage(props: {
             )}
           </nav>
         ) : null}
+      </main>
+    </Shell>
+  );
+}
+
+/** 全站搜索结果页：按壁纸名称、标题、标签搜索，手机壁纸与电脑壁纸都会出现 */
+export function SearchPage(props: { settings: SiteSettings; q: string; walls: WallCard[]; total: number }) {
+  const { settings, q, walls, total } = props;
+  return (
+    <Shell
+      settings={settings}
+      meta={{
+        title: q ? `搜索 ${q}` : '搜索',
+        description: `${settings.siteName} 壁纸搜索`,
+        bodyClass: 'page-home page-search',
+        noindex: true,
+      }}
+    >
+      <main class="home cat-home">
+        <section class="cat-hero">
+          <div class="cat-hero-text">
+            <p class="cat-kicker">全站搜索</p>
+            <h1 class="cat-hero-title">{q ? `「${q}」` : '搜索壁纸'}</h1>
+            <p class="cat-hero-meta">
+              {q ? (
+                <>
+                  共 {total} 张壁纸
+                  <span class="dot">·</span>
+                  按名称、标题、标签匹配
+                </>
+              ) : (
+                '输入关键词，支持壁纸名称、标题与标签'
+              )}
+            </p>
+          </div>
+          <SearchBox q={q} placeholder="搜索名称、标题、标签…" />
+        </section>
+
+        {q && walls.length === 0 ? (
+          <div class="empty">
+            <p>没有找到「{q}」相关的壁纸，换个关键词或标签试试。</p>
+          </div>
+        ) : walls.length === 0 ? (
+          <div class="empty">
+            <p>输入关键词开始搜索，例如「星空」「二次元」「4K」。</p>
+          </div>
+        ) : (
+          <>
+            <div class="wall-grid wall-search">
+              <WallCards walls={walls} lazy={settings.lazy} />
+            </div>
+            {total > walls.length ? (
+              <p class="search-more">
+                共 {total} 张，只显示前 {walls.length} 张，换个更精确的关键词试试。
+              </p>
+            ) : null}
+          </>
+        )}
       </main>
     </Shell>
   );

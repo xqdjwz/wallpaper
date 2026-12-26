@@ -461,6 +461,7 @@
       fd.append('h', String(meta.h || 0));
       fd.append('duration', String(meta.d || 0));
       if (opts.store === 'r2') fd.append('store', 'r2');
+      if (opts.tags) fd.append('tags', opts.tags);
     } else {
       onState && onState('处理中…');
       var opt = procOptions();
@@ -473,6 +474,7 @@
       if (sig) fd.append('sig', sig);
       if (opts.title) fd.append('title', opts.title);
       if (opts.store === 'tg') fd.append('store', 'tg');
+      if (opts.tags) fd.append('tags', opts.tags);
       if (proc.w && proc.h) fd.append('orientation', proc.h > proc.w ? 'mobile' : 'desktop');
     }
     if (opts.toTelegram) fd.append('toTelegram', '1');
@@ -609,6 +611,8 @@
       '</div>' +
       '<label class="field"><span>描述（打开类目时显示在标题下面）</span>' +
       '<textarea id="ab-desc" placeholder="这个类目的简介，例如：星空、二次元、风景。">' + esc(editing ? editing.description : '') + '</textarea></label>' +
+      '<label class="field"><span>类目标签（逗号或空格分隔，前台搜索可命中整个类目）</span>' +
+      '<input type="text" id="ab-tags" value="' + esc(editing ? (editing.tags || '') : '') + '" placeholder="例如：风景, 星空, 二次元"></label>' +
       '<div class="row">' +
       '<label class="field" style="max-width:150px"><span>价格（元，0 = 免费）</span><input type="number" id="ab-price" step="0.01" min="0" value="' + (editing ? (editing.price / 100).toFixed(2) : '0') + '"></label>' +
       '<label class="field" style="max-width:130px"><span>排序（越小越前）</span><input type="number" id="ab-sort" value="' + (editing ? editing.sort : 0) + '"></label>' +
@@ -651,7 +655,7 @@
           ? '<video src="/i/' + p.id + '/t' + p.id + '" poster="/p/' + p.id + '/' + p.created_at + '" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover"></video>'
           : '<img src="/i/' + p.id + '/t' + p.id + '" loading="lazy" alt="' + esc(nm) + '">') + '</span>' +
         '<span class="pick"></span>' +
-        '<span class="meta"><span>' + esc(nm) + '</span><span>' + (p.media === 'video' ? '▶ ' : '') + (p.ext_url ? '外链' : fmtSize(p.size)) + '</span></span>' +
+        '<span class="meta"><span>' + esc(nm) + '</span><span>' + (p.tags ? esc(p.tags) : ((p.media === 'video' ? '▶ ' : '') + (p.ext_url ? '外链' : fmtSize(p.size)))) + '</span></span>' +
         '</div>';
     }).join('');
 
@@ -671,6 +675,7 @@
       '<button class="btn sm" data-act="offline-links">外链转存 R2</button>' +
       '<button class="btn sm" data-act="set-title">改名</button>' +
       '<button class="btn sm" data-act="set-orientation">改方向</button>' +
+      '<button class="btn sm" data-act="set-tags">改标签</button>' +
       '<button class="btn sm" data-act="tg-send">发送到频道</button>' +
       '<button class="btn sm danger" data-act="del-photos">删除选中</button>' +
       '</div>' +
@@ -710,6 +715,10 @@
       '</select></label>' +
       '<label class="check"><input type="checkbox" id="up-compress"' + (s.compress.enabled ? ' checked' : '') + '> 图片压缩（' + esc(s.compress.format) + ' / q' + s.compress.quality + '）</label>' +
       '<label class="check"><input type="checkbox" id="up-watermark"' + (s.watermark.enabled ? ' checked' : '') + '> 图片水印「' + esc(s.watermark.text) + '」</label>' +
+      '</div>' +
+      '<div class="row" style="margin-bottom:12px">' +
+      '<label class="field" style="max-width:420px"><span>标签（可选，逗号或空格分隔，这批壁纸都会带上，前台可按标签搜索）</span>' +
+      '<input type="text" id="up-tags" placeholder="例如：星空, 二次元, 4K, 风景"></label>' +
       '</div>' +
       '<div class="row" style="margin-bottom:12px">' +
       '<label class="field" style="max-width:300px"><span>动态壁纸压缩</span><select id="up-video-h">' +
@@ -793,6 +802,8 @@
     var videoHeight = vhEl ? Number(vhEl.value) || 0 : 0;
     var tgBackupEl = document.getElementById('up-tg-backup');
     var tgBackup = !!(tgBackupEl && tgBackupEl.checked);
+    var upTagsEl = document.getElementById('up-tags');
+    var upTags = upTagsEl ? upTagsEl.value.trim() : '';
 
     var queue = document.getElementById('queue');
     var list = files.map(function (f) {
@@ -819,7 +830,7 @@
           item.file,
           targetAlbum,
           function (t) { item.stateEl.textContent = t; },
-          { videoHeight: isVid ? videoHeight : 0, toTelegram: tgBackup }
+          { videoHeight: isVid ? videoHeight : 0, toTelegram: tgBackup, tags: upTags }
         );
         if (r.skipped) {
           dup++;
@@ -1503,6 +1514,7 @@
             slug: document.getElementById('ab-slug').value.trim(),
             description: document.getElementById('ab-desc').value.trim(),
             category: document.getElementById('ab-category').value,
+            tags: document.getElementById('ab-tags') ? document.getElementById('ab-tags').value.trim() : '',
             price: yuanToFen(document.getElementById('ab-price').value),
             sort: Number(document.getElementById('ab-sort').value) || 0,
             visible: document.getElementById('ab-visible').checked
@@ -1528,6 +1540,7 @@
             slug: document.getElementById('ab-slug').value.trim(),
             description: document.getElementById('ab-desc').value,
             category: document.getElementById('ab-category').value,
+            tags: document.getElementById('ab-tags') ? document.getElementById('ab-tags').value.trim() : '',
             price: yuanToFen(document.getElementById('ab-price').value),
             sort: Number(document.getElementById('ab-sort').value) || 0,
             visible: document.getElementById('ab-visible').checked
@@ -1620,6 +1633,19 @@
         if (nv === null) return;
         await api('/api/admin/photos/' + tid, { method: 'PATCH', body: { title: nv.trim() } });
         toast('已改名');
+        renderPhotos();
+        return;
+      }
+      if (act === 'set-tags') {
+        if (!state.selected.size) return toast('先选壁纸', true);
+        var gids = Array.from(state.selected);
+        var head0 = state.photoItems.filter(function (p) { return p.id === gids[0]; })[0] || {};
+        var ntags = prompt('输入标签（逗号或空格分隔，会覆盖选中壁纸原来的标签；留空 = 清空标签）', head0.tags || '');
+        if (ntags === null) return;
+        for (var gi = 0; gi < gids.length; gi++) {
+          await api('/api/admin/photos/' + gids[gi], { method: 'PATCH', body: { tags: ntags } });
+        }
+        toast(ntags.trim() ? '标签已更新' : '标签已清空');
         renderPhotos();
         return;
       }

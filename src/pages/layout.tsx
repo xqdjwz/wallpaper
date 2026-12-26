@@ -11,7 +11,7 @@ export interface Meta {
   cat?: Orientation;
 }
 
-export const ASSET_V = '3';
+export const ASSET_V = '4';
 
 export function doc(node: unknown): string {
   return '<!DOCTYPE html>' + String(node);
@@ -88,7 +88,7 @@ export function SiteHeader(props: { settings: SiteSettings; cat?: Orientation })
       </nav>
 
       <nav class="site-nav">
-        <form class="head-search" method="get" action="/" role="search">
+        <form class="head-search" method="get" action="/search" role="search">
           <input
             class="head-search-input"
             type="search"
