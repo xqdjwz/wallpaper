@@ -354,14 +354,46 @@ html.theme-light .cat-nav-link.on { color: #fff; background: linear-gradient(135
 /* ------------------------------- 页脚 ------------------------------- */
 
 .site-foot {
+  max-width: 1560px;
+  margin: 40px auto 0;
+  padding: 34px 24px 40px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  letter-spacing: 0.04em;
+}
+
+.foot-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) repeat(3, minmax(140px, 1fr));
+  gap: 28px 32px;
+  padding-bottom: 26px;
+  border-bottom: 1px solid var(--line);
+}
+
+.foot-brand .brand { display: inline-flex; align-items: center; gap: 10px; color: var(--ink); }
+.foot-brand .brand-name { font-family: var(--serif); font-size: 19px; letter-spacing: 0.1em; }
+.foot-desc { margin: 14px 0 0; color: var(--ink-3); font-size: 12.5px; line-height: 1.9; }
+
+.foot-title {
+  margin: 0 0 12px;
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+
+.foot-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+.foot-list li { color: var(--ink-3); line-height: 1.7; }
+.foot-list a { color: var(--ink-2); transition: color 0.2s ease; }
+.foot-list a:hover { color: var(--accent); }
+
+.foot-bottom {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 16px;
-  max-width: 1560px;
-  margin: 40px auto 0;
-  padding: 26px 24px 40px;
-  color: var(--ink-3);
+  padding-top: 22px;
   font-size: 12px;
   letter-spacing: 0.1em;
   text-align: center;
@@ -1253,6 +1285,35 @@ html.theme-light .wall-act-download { color: #fff; background: linear-gradient(1
 
 .about-actions { margin: 34px 0 0; text-align: center; }
 
+/* 联系我们：邮箱 / 微信 */
+.contact-info {
+  margin: 22px 0 0;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+}
+
+.contact-info p { display: flex; gap: 12px; align-items: baseline; font-size: 13px; color: var(--ink-2); }
+.contact-info p + p { margin-top: 8px; }
+.contact-info b { flex: none; min-width: 44px; color: var(--ink); font-weight: 600; }
+.contact-info a { color: var(--accent); }
+
+/* 站点地图 */
+.map-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px 16px;
+}
+
+.map-list li { display: flex; align-items: center; gap: 8px; font-size: 13.5px; }
+.map-list a { color: var(--ink-2); }
+.map-list a:hover { color: var(--accent); }
+.map-tag { flex: none; padding: 1px 8px; font-size: 11px; color: var(--ink-3); border: 1px solid var(--line-2); border-radius: 999px; }
+
 /* -------------------------------- 响应式 -------------------------------- */
 
 @media (max-width: 1080px) {
@@ -1283,6 +1344,8 @@ html.theme-light .wall-act-download { color: #fff; background: linear-gradient(1
   .ed-body { grid-template-columns: 1fr; }
   .ed-img { max-height: 40vh; }
   .ed-box { padding: 18px 14px 16px; }
+  .foot-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 18px; }
+  .foot-brand { grid-column: 1 / -1; }
   .home { padding: calc(var(--head-h) + 16px) 14px 44px; }
   .cat-hero { gap: 14px; margin-bottom: 20px; padding-bottom: 16px; }
   .cat-hero-title { font-size: 24px; }

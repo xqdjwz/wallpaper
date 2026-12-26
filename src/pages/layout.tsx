@@ -8,10 +8,10 @@ export interface Meta {
   bodyClass?: string;
   css?: string;
   head?: string;
-  cat?: Orientation;
+  cat?: Orientation | 'apps';
 }
 
-export const ASSET_V = '12';
+export const ASSET_V = '13';
 
 export function doc(node: unknown): string {
   return '<!DOCTYPE html>' + String(node);
@@ -61,7 +61,7 @@ export function SiteHead(props: { settings: SiteSettings; meta: Meta }) {
 }
 
 /** 置顶菜单栏：手机壁纸 / 电脑壁纸 两个类目入口（当前类目高亮）+ 搜索 */
-export function SiteHeader(props: { settings: SiteSettings; cat?: Orientation }) {
+export function SiteHeader(props: { settings: SiteSettings; cat?: Orientation | 'apps' }) {
   const { settings, cat } = props;
   return (
     <header class="site-head">
@@ -85,6 +85,15 @@ export function SiteHeader(props: { settings: SiteSettings; cat?: Orientation })
           </svg>
           电脑壁纸
         </a>
+        <a class={`cat-nav-link${cat === 'apps' ? ' on' : ''}`} href="/apps">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <rect x="3.6" y="3.6" width="7.4" height="7.4" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <rect x="13" y="3.6" width="7.4" height="7.4" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <rect x="3.6" y="13" width="7.4" height="7.4" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <rect x="13" y="13" width="7.4" height="7.4" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6" />
+          </svg>
+          应用软件
+        </a>
       </nav>
 
       <nav class="site-nav">
@@ -104,12 +113,76 @@ export function SiteHeader(props: { settings: SiteSettings; cat?: Orientation })
 }
 
 export function SiteFooter(props: { settings: SiteSettings }) {
-  const text =
-    props.settings.footer || `© ${new Date().getFullYear()} ${props.settings.siteName}`;
+  const { settings } = props;
+  const text = settings.footer || `© ${new Date().getFullYear()} ${settings.siteName}`;
+  const email = settings.contact?.email || '';
+  const wechat = settings.contact?.wechat || '';
   return (
     <footer class="site-foot">
-      <span class="foot-line"></span>
-      <span>{text}</span>
+      <div class="foot-grid">
+        <div class="foot-brand">
+          <a class="brand" href="/" aria-label={settings.siteName}>
+            <Mark settings={settings} size={36} />
+            <span class="brand-name">{settings.siteName}</span>
+          </a>
+          <p class="foot-desc">{settings.siteDesc || '高清壁纸 · 每日更新'}</p>
+        </div>
+
+        <div class="foot-col">
+          <h3 class="foot-title">浏览</h3>
+          <ul class="foot-list">
+            <li>
+              <a href="/">手机壁纸</a>
+            </li>
+            <li>
+              <a href="/desktop">电脑壁纸</a>
+            </li>
+            <li>
+              <a href="/apps">应用软件</a>
+            </li>
+            <li>
+              <a href="/sitemap">站点地图</a>
+            </li>
+          </ul>
+        </div>
+
+        <div class="foot-col">
+          <h3 class="foot-title">联系我们</h3>
+          <ul class="foot-list">
+            {email ? (
+              <li>
+                邮箱：<a href={`mailto:${email}`}>{email}</a>
+              </li>
+            ) : null}
+            {wechat ? <li>微信：{wechat}</li> : null}
+            <li>
+              <a href="/contact">联系站长</a>
+            </li>
+          </ul>
+        </div>
+
+        <div class="foot-col">
+          <h3 class="foot-title">协议与条款</h3>
+          <ul class="foot-list">
+            <li>
+              <a href="/about">关于我们</a>
+            </li>
+            <li>
+              <a href="/terms">用户协议</a>
+            </li>
+            <li>
+              <a href="/privacy">隐私政策</a>
+            </li>
+            <li>
+              <a href="/disclaimer">免责声明</a>
+            </li>
+          </ul>
+        </div>
+      </div>
+      <div class="foot-bottom">
+        <span class="foot-line"></span>
+        <span>{text}</span>
+      </div>
     </footer>
   );
 }

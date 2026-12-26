@@ -220,6 +220,9 @@ export function AlbumPage(props: {
             <a class={`cat-nav-link${dir === 'desktop' ? ' on' : ''}`} href="/desktop">
               电脑壁纸
             </a>
+            <a class="cat-nav-link" href="/apps">
+              应用软件
+            </a>
           </nav>
           <form class="head-search" method="get" action="/search" role="search">
             <input

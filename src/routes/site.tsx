@@ -4,7 +4,7 @@ import { getSettings, type SiteSettings } from '../settings';
 import { getBuyerToken } from '../auth';
 import { HomePage, SearchPage, type CatAlbum, type CategorySet, type WallCard } from '../pages/home';
 import { AlbumPage } from '../pages/album';
-import { AboutPage } from '../pages/about';
+import { AboutPage, ContactPage, SitemapPage, TextPage } from '../pages/about';
 import { alipayEnabled } from '../pay/alipay';
 import { EPAY_TYPES, epayEnabled, epayTypes } from '../pay/epay';
 import { hashpayEnabled } from '../pay/hashpay';
@@ -436,6 +436,32 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
   app.get('/about', async (c) => {
     const settings = await getSettings(c.env);
     return c.html(doc(AboutPage({ settings })), 200, { 'cache-control': 'public, max-age=60' });
+  });
+
+  /* 单页纯文本：联系我们 / 免责声明 / 用户协议 / 隐私政策 / 应用软件 */
+  const textPage = async (c: any, title: string, key: 'disclaimer' | 'terms' | 'privacy' | 'apps', cat?: 'apps') => {
+    const settings = await getSettings(c.env);
+    return c.html(doc(TextPage({ settings, title, text: settings.pages[key], cat })), 200, {
+      'cache-control': 'public, max-age=60',
+    });
+  };
+
+  app.get('/contact', async (c) => {
+    const settings = await getSettings(c.env);
+    return c.html(doc(ContactPage({ settings })), 200, { 'cache-control': 'public, max-age=60' });
+  });
+
+  app.get('/disclaimer', (c) => textPage(c, '免责声明', 'disclaimer'));
+  app.get('/terms', (c) => textPage(c, '用户协议', 'terms'));
+  app.get('/privacy', (c) => textPage(c, '隐私政策', 'privacy'));
+  app.get('/apps', (c) => textPage(c, '应用软件', 'apps', 'apps'));
+
+  /* 站点地图（HTML 版） */
+  app.get('/sitemap', async (c) => {
+    const settings = await getSettings(c.env);
+    const all = await albumCovers(c.env);
+    const albums = all.map((a) => ({ title: a.title, slug: a.slug, category: a.category }));
+    return c.html(doc(SitemapPage({ settings, albums })), 200, { 'cache-control': 'public, max-age=60' });
   });
 
   app.get('/robots.txt', (c) =>

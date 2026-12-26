@@ -1048,6 +1048,10 @@
       '<label class="field"><span>一句简介</span><input type="text" data-set="siteDesc" value="' + esc(s.siteDesc) + '"></label>' +
       '<label class="field"><span>页脚文字</span><input type="text" data-set="footer" value="' + esc(s.footer) + '"></label>' +
       '</div>' +
+      '<div class="row">' +
+      '<label class="field"><span>联系邮箱（显示在页脚和「联系我们」页）</span><input type="text" data-set="contact.email" value="' + esc((s.contact && s.contact.email) || '') + '" placeholder="name@example.com"></label>' +
+      '<label class="field"><span>联系微信 / 公众号</span><input type="text" data-set="contact.wechat" value="' + esc((s.contact && s.contact.wechat) || '') + '" placeholder="微信号或公众号名称"></label>' +
+      '</div>' +
       '<label class="field"><span>SEO 关键词</span><input type="text" data-set="seoKeywords" value="' + esc(s.seoKeywords) + '"></label>' +
       '<p class="muted">壁纸按图片自身比例完整显示：手机壁纸竖屏、电脑壁纸横屏，首页和类目页都不裁切、上下不留黑边。</p>' +
       '</div>' +
@@ -1098,6 +1102,24 @@
       '<label class="field" style="max-width:200px"><span>首页每页显示多少个类目</span><input type="number" min="0" data-set="paging.albumPageSize" value="' + (pg.albumPageSize || 0) + '"></label>' +
       '</div>' +
       '<p class="muted">填 0 表示不分页（类目页一次滚动看完所有壁纸，首页显示全部类目）。</p></div>' +
+
+      '<div class="card"><h3>页面内容（纯文本）</h3>' +
+      '<p class="muted">这些文字直接显示在对应页面，一行就是一段；改完点最下面的「保存全部设置」。</p>' +
+      (function () {
+        var pg = s.pages || {};
+        var items = [
+          ['about', '关于我们（/about）'],
+          ['contact', '联系我们（/contact）'],
+          ['disclaimer', '免责声明（/disclaimer）'],
+          ['terms', '用户协议（/terms）'],
+          ['privacy', '隐私政策（/privacy）'],
+          ['apps', '应用软件（/apps）'],
+        ];
+        return items.map(function (it) {
+          return '<label class="field"><span>' + it[1] + '</span><textarea rows="4" data-set="pages.' + it[0] + '">' + esc(pg[it[0]] || '') + '</textarea></label>';
+        }).join('');
+      })() +
+      '<p class="muted">页脚的「浏览 / 联系我们 / 协议与条款」链接和站点地图页面是固定的，文字内容都在这里改。</p></div>' +
 
       '<div class="card"><h3>修改密码</h3><div class="row">' +
       '<label class="field"><span>原密码</span><input type="password" id="pw-old"></label>' +
