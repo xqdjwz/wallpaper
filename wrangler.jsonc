@@ -1,0 +1,42 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "wallpaper",
+  "main": "src/index.tsx",
+  "compatibility_date": "2025-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // 静态文件：/public 下的文件（css、js、qrcode 等）
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+
+  // D1 数据库：执行 `npx wrangler d1 create wallpaper` 后把 id 填到这里
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "wallpaper",
+      "database_id": "d3f7e4e3-d002-4eb4-a73d-7bcf24002a77"
+    }
+  ],
+
+  // R2 桶：执行 `npx wrangler r2 bucket create wallpaper`
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "wallpaper"
+    }
+  ],
+
+  // 定时任务：每 6 小时与 Telegram 核对一次，Telegram 侧文件被删则同步删除网站壁纸
+  "triggers": {
+    "crons": ["0 */6 * * *"]
+  },
+
+  "observability": {
+    "enabled": true
+  }
+
+  // 自定义域名（可选）：把 xxx.com 改成你的域名后取消注释
+  // "routes": [{ "pattern": "wallpapers.example.com", "custom_domain": true }]
+}
