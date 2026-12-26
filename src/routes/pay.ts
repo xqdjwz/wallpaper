@@ -32,30 +32,34 @@ export function registerPayRoutes(app: Hono<{ Bindings: Env }>) {
     const channel = rawChannel;
     if (!Number.isFinite(albumId)) return c.json({ error: '参数错误' }, 400);
 
+    const tipFen = Math.min(Math.max(Math.round(Number(body.tip) || 0), 0), 100000);
+    const isTip = tipFen > 0;
+
     const album = await c.env.DB.prepare('SELECT * FROM albums WHERE id = ? AND visible = 1')
       .bind(albumId)
       .first<Album>();
     if (!album) return c.json({ error: '类目不存在' }, 404);
-    if (album.price <= 0) return c.json({ error: '该类目无需购买' }, 400);
+    if (!isTip && album.price <= 0) return c.json({ error: '该类目无需购买' }, 400);
 
+    const amount = isTip ? tipFen : album.price;
     const buyer = ensureBuyerToken(c);
     const ip = (c.req.header('cf-connecting-ip') || (c.req.header('x-forwarded-for') || '').split(',')[0] || '').trim();
     const outTradeNo = newTradeNo('WP');
     const origin = new URL(c.req.url).origin;
-    const subject = `${settings.siteName} - ${album.title}`;
+    const subject = isTip ? `${settings.siteName} - 打赏支持` : `${settings.siteName} - ${album.title}`;
 
     await c.env.DB.prepare(
       `INSERT INTO orders (out_trade_no, album_id, channel, subject, amount, currency, status, buyer, ip, created_at)
        VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
     )
-      .bind(outTradeNo, album.id, channel, subject, album.price, settings.pay.currency || 'CNY', buyer, ip, nowSec())
+      .bind(outTradeNo, album.id, channel, subject, amount, settings.pay.currency || 'CNY', buyer, ip, nowSec())
       .run();
 
     try {
       if (baseChannel === 'alipay' && alipayEnabled(settings) && subChannel !== 'page' && subChannel !== 'wap') {
         const r = await alipayPrecreate(settings.pay.alipay, {
           outTradeNo,
-          amountFen: album.price,
+          amountFen: amount,
           subject,
           notifyUrl: `${origin}/pay/notify/alipay`,
         });
@@ -65,13 +69,13 @@ export function registerPayRoutes(app: Hono<{ Bindings: Env }>) {
             .run();
           return c.json({ error: r.error || '支付宝下单失败' }, 400);
         }
-        return c.json({ mode: 'qr', qr: r.qrCode, outTradeNo, amount: moneyFmt(album.price) });
+        return c.json({ mode: 'qr', qr: r.qrCode, outTradeNo, amount: moneyFmt(amount) });
       }
 
       if (baseChannel === 'alipay' && alipayEnabled(settings) && (subChannel === 'page' || subChannel === 'wap')) {
         const r = await alipayRedirect(settings.pay.alipay, subChannel, {
           outTradeNo,
-          amountFen: album.price,
+          amountFen: amount,
           subject,
           notifyUrl: `${origin}/pay/notify/alipay`,
           returnUrl: `${origin}/pay/return/${outTradeNo}`,
@@ -88,7 +92,7 @@ export function registerPayRoutes(app: Hono<{ Bindings: Env }>) {
       if (baseChannel === 'epay' && epayEnabled(settings)) {
         const url = epaySubmitUrl(settings.pay.epay, {
           outTradeNo,
-          amountFen: album.price,
+          amountFen: amount,
           subject,
           notifyUrl: `${origin}/pay/notify/epay`,
           returnUrl: `${origin}/pay/return/${outTradeNo}`,
@@ -101,7 +105,7 @@ export function registerPayRoutes(app: Hono<{ Bindings: Env }>) {
       if (baseChannel === 'hashpay' && hashpayEnabled(settings)) {
         const r = await hashpayCreate(settings.pay.hashpay, {
           outTradeNo,
-          amountFen: album.price,
+          amountFen: amount,
           subject,
           returnUrl: `${origin}/pay/return/${outTradeNo}`,
         });

@@ -28,8 +28,8 @@
         .then(function (d) {
           if (d && d.paid) {
             stop();
-            if (statusEl) statusEl.textContent = '支付成功，正在解锁…';
-            setTimeout(function () { location.reload(); }, 700);
+            if (statusEl) statusEl.textContent = tip > 0 ? '支付成功，感谢支持！' : '支付成功，正在解锁…';
+            setTimeout(function () { location.reload(); }, 900);
           }
         })
         .catch(function () {});
@@ -46,12 +46,14 @@
     if (!btn) return;
 
     var channel = btn.getAttribute('data-channel');
+    var tipSel = btn.closest('[data-tip-panel]') ? document.querySelector('[data-tip-panel] [data-tip-amount].on') : null;
+    var tip = tipSel ? Number(tipSel.getAttribute('data-tip-amount')) || 0 : 0;
     btn.disabled = true;
     fetch('/api/pay/create', {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ albumId: cfg.albumId, channel: channel })
+      body: JSON.stringify({ albumId: cfg.albumId, channel: channel, tip: tip })
     })
       .then(function (r) { return r.json(); })
       .then(function (d) {

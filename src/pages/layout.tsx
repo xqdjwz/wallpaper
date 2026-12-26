@@ -11,7 +11,7 @@ export interface Meta {
   cat?: Orientation;
 }
 
-export const ASSET_V = '5';
+export const ASSET_V = '8';
 
 export function doc(node: unknown): string {
   return '<!DOCTYPE html>' + String(node);
@@ -88,7 +88,16 @@ export function SiteHeader(props: { settings: SiteSettings; cat?: Orientation })
       </nav>
 
       <nav class="site-nav">
-        <a href="/about">关于我们</a>
+        <form class="head-search" method="get" action="/search" role="search">
+          <input
+            class="head-search-input"
+            type="search"
+            name="q"
+            placeholder="搜索壁纸"
+            aria-label="搜索壁纸"
+            autocomplete="off"
+          />
+        </form>
       </nav>
     </header>
   );
@@ -105,57 +114,7 @@ export function SiteFooter(props: { settings: SiteSettings }) {
   );
 }
 
-/** 右侧悬浮工具：日夜模式 + 置顶 + 置底 */
-export function SideDock() {
-  return (
-    <div class="side-dock">
-      <button class="dock-btn" type="button" data-dock="theme" aria-label="日夜模式" title="日夜模式">
-        <svg class="ico-sun" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-          <circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" stroke-width="1.5" />
-          <path
-            d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linecap="round"
-          />
-        </svg>
-        <svg class="ico-moon" viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-          <path
-            d="M20 14.5A8.5 8.5 0 019.5 4a8.5 8.5 0 1010.5 10.5z"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-linejoin="round"
-          />
-        </svg>
-      </button>
-      <button class="dock-btn" type="button" data-dock="top" aria-label="置顶" title="置顶">
-        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-          <path d="M12 19V6M6.5 11.5L12 6l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-      </button>
-      <button class="dock-btn" type="button" data-dock="bottom" aria-label="置底" title="置底">
-        <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
-          <path d="M12 5v13M6.5 12.5L12 18l5.5-5.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
-        </svg>
-      </button>
-    </div>
-  );
-}
-
-export const dockScript = `<script>(function(){
-  function applyTheme(t){document.documentElement.classList.toggle('theme-light',t==='light');try{localStorage.setItem('pb-theme',t)}catch(e){}}
-  document.addEventListener('click',function(e){
-    var b=e.target.closest?e.target.closest('[data-dock]'):null;
-    if(!b)return;
-    var k=b.getAttribute('data-dock');
-    if(k==='theme')applyTheme(document.documentElement.classList.contains('theme-light')?'dark':'light');
-    else if(k==='top')window.scrollTo({top:0,behavior:'smooth'});
-    else if(k==='bottom')window.scrollTo({top:document.documentElement.scrollHeight,behavior:'smooth'});
-  });
-})();</script>`;
-
-export function Shell(props: { settings: SiteSettings; meta: Meta; children?: unknown; dock?: boolean }) {
+export function Shell(props: { settings: SiteSettings; meta: Meta; children?: unknown }) {
   return (
     <html lang="zh-CN">
       <SiteHead settings={props.settings} meta={props.meta} />
@@ -163,8 +122,6 @@ export function Shell(props: { settings: SiteSettings; meta: Meta; children?: un
         <SiteHeader settings={props.settings} cat={props.meta.cat} />
         {props.children}
         <SiteFooter settings={props.settings} />
-        {props.dock === false ? null : <SideDock />}
-        <div dangerouslySetInnerHTML={{ __html: dockScript }} />
       </body>
     </html>
   );

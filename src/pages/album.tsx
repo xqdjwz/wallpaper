@@ -1,6 +1,6 @@
 import type { Album, Photo } from '../types';
 import type { SiteSettings } from '../settings';
-import { SideDock, dockScript, ASSET_V, SiteFooter } from './layout';
+import { ASSET_V, SiteFooter } from './layout';
 import { downloadPath, imgPath, money, overlayStyle, orientationOf, photoName, splitTags } from '../view';
 
 export interface PayChannel {
@@ -8,17 +8,26 @@ export interface PayChannel {
   name: string;
 }
 
-/** 支付按钮 + 二维码弹层（壁纸详情页与付费页共用） */
-export function PayUI(props: { albumId: number; channels: PayChannel[] }) {
+/** 打赏金额（分） */
+const TIP_AMOUNTS = [200, 500, 1000, 2000];
+
+/** 支付通道按钮（解锁面板与打赏面板共用） */
+export function PayChannels(props: { channels: PayChannel[] }) {
   return (
-    <div class="pay-ui">
-      <div class="pay-channels">
-        {props.channels.map((ch) => (
-          <button class="btn pay-btn" type="button" data-channel={ch.key}>
-            {ch.name}
-          </button>
-        ))}
-      </div>
+    <div class="pay-channels">
+      {props.channels.map((ch) => (
+        <button class="btn pay-btn" type="button" data-channel={ch.key}>
+          {ch.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** 二维码弹层 + 支付脚本（每个页面只渲染一次） */
+export function PayModal(props: { albumId: number }) {
+  return (
+    <>
       <div class="modal" id="pay-modal" hidden>
         <div class="modal-box">
           <button class="modal-close" type="button" aria-label="关闭" data-close>
@@ -36,7 +45,7 @@ export function PayUI(props: { albumId: number; channels: PayChannel[] }) {
       />
       <script src="/vendor/qrcode.js" />
       <script src="/pay.js" />
-    </div>
+    </>
   );
 }
 
@@ -61,8 +70,9 @@ const MOBILE_DEVICES: DevicePreset[] = [
   { key: 'auto', label: '本机屏幕', ar: '' },
   { key: 'phone', label: '手机', ar: '9 / 19.5', default: true },
   { key: 'tablet', label: '平板', ar: '3 / 4' },
+  { key: 'pm', label: '竖屏显示器', ar: '9 / 16' },
   { key: 'duo', label: '双折叠 Duo', ar: '9 / 10' },
-  { key: 'tri', label: '三折叠', ar: '7 / 10' },
+  { key: 'avatar', label: '头像', ar: '1 / 1' },
 ];
 
 /** 屏幕图标（信息卡「分类」那一行） */
@@ -81,9 +91,9 @@ function DeviceIcon(props: { desktop: boolean }) {
 }
 
 /**
- * 壁纸详情页：仿截图布局——左侧设备框大图预览（可切换 笔记本 / 平板 / 双折叠 / 三折叠 / 带鱼屏 等预览效果），
- * 右侧信息卡（分类 / 分辨率 / 大小 / 发布时间 / 下载量 / 浏览量 + 标签）、作者条、
- * 底部「下载 / 分享」操作条、使用提示与按需显示的付费解锁。
+ * 壁纸详情页：仿截图布局——左侧设备框大图预览（本机屏幕 / 手机 / 平板 / 竖屏显示器 / 双折叠 Duo / 头像 等，
+ * 仅双折叠 Duo 播放折叠演示），设备条下方是标签与使用提示；
+ * 右侧信息卡（分类 / 分辨率 / 大小 / 发布时间 / 下载量 / 浏览量）、「下载 / 打赏 / 分享」操作条与按需显示的付费解锁。
  */
 export function AlbumPage(props: {
   settings: SiteSettings;
@@ -110,7 +120,7 @@ export function AlbumPage(props: {
   const activeName = active ? photoName(album.title, active.seq, 1) : album.title;
   const activeSrc = active ? imgPath(active) : '';
   const activeSizeMB = active ? Math.max(0.01, active.size / 1024 / 1024).toFixed(2) : '—';
-  const tags = active ? splitTags(active.tags) : [];
+  const tags = active ? splitTags(`${album.tags || ''},${active.tags || ''}`) : [];
   const devices = desktop ? DESKTOP_DEVICES : MOBILE_DEVICES;
   const defaultDevice = devices.find((d) => d.default) ?? devices[1] ?? devices[0];
 
@@ -139,9 +149,13 @@ export function AlbumPage(props: {
     `function toast(m){var el=document.querySelector('.toast');if(!el){el=document.createElement('div');el.className='toast';document.body.appendChild(el);}el.textContent=m;el.className='toast on';clearTimeout(el._t);el._t=setTimeout(function(){el.className='toast';},2200);}` +
     `function fmt(n){return String(n||0).replace(/\\B(?=(\\d{3})+(?!\\d))/g,',');}` +
     `function showPay(){var pay=document.querySelector('[data-pay-panel]');if(pay){pay.hidden=false;pay.scrollIntoView({behavior:'smooth',block:'center'});}}` +
+    `function showTip(){var tip=document.querySelector('[data-tip-panel]');if(tip){tip.hidden=false;tip.scrollIntoView({behavior:'smooth',block:'center'});}}` +
     `document.addEventListener('click',function(e){` +
     `var payBtn=e.target.closest?e.target.closest('[data-pay-open]'):null;if(payBtn){showPay();return;}` +
-    `var demoBtn=e.target.closest?e.target.closest('[data-demo-toggle]'):null;if(demoBtn){setPlaying(!playing);return;}` +
+    `var tipBtn=e.target.closest?e.target.closest('[data-tip-open]'):null;if(tipBtn){showTip();return;}` +
+    `var tipAmt=e.target.closest?e.target.closest('[data-tip-amount]'):null;if(tipAmt){` +
+    `var box=tipAmt.closest('[data-tip-panel]')||document;var all=box.querySelectorAll('[data-tip-amount]');` +
+    `for(var i=0;i<all.length;i++){var on=all[i]===tipAmt;all[i].classList.toggle('on',on);all[i].setAttribute('aria-pressed',on?'true':'false');}return;}` +
     `var dl=e.target.closest?e.target.closest('[data-dl]'):null;if(!dl)return;` +
     `if(dl.hasAttribute('data-paywall')){e.preventDefault();showPay();return;}` +
     `e.preventDefault();var href=dl.getAttribute('href');var t=document.querySelector('[data-dl-count]');` +
@@ -149,17 +163,19 @@ export function AlbumPage(props: {
     `setTimeout(function(){var a=document.createElement('a');a.href=href;a.setAttribute('download','');a.style.display='none';document.body.appendChild(a);a.click();setTimeout(function(){a.remove();},400);},80);` +
     `});` +
     `var frame=document.querySelector('[data-frame]');var chips=[].slice.call(document.querySelectorAll('[data-device-chip]'));` +
-    `var screenEl=document.querySelector('[data-demo-screen]');var demoBtn=document.querySelector('[data-demo-toggle]');var demoLabel=document.querySelector('[data-demo-label]');var playing=false;` +
-    `function setPlaying(on){if(!screenEl)return;playing=on;screenEl.classList.toggle('is-playing',on);if(demoBtn){demoBtn.setAttribute('aria-pressed',on?'true':'false');demoBtn.setAttribute('aria-label',on?'暂停演示':'播放演示');}if(demoLabel)demoLabel.textContent=on?'暂停':'演示';}` +
-    `function restartDemo(){if(!screenEl)return;screenEl.classList.remove('is-playing');void screenEl.offsetWidth;if(playing)setPlaying(true);}` +
+    `var replay=document.querySelector('[data-fold-replay]');` +
     `var swapTimer=0;` +
     `function playSwap(){if(!frame)return;frame.classList.remove('is-swap');void frame.offsetWidth;frame.classList.add('is-swap');clearTimeout(swapTimer);swapTimer=setTimeout(function(){frame.classList.remove('is-swap');},520);}` +
+    `function startFold(){if(!frame)return;frame.classList.remove('is-fold');if(frame.getAttribute('data-device')!=='duo')return;void frame.offsetWidth;frame.classList.add('is-fold');}` +
     `function viewportAr(){return (window.innerWidth/Math.max(1,window.innerHeight)).toFixed(4);}` +
-    `function setDevice(key,ar){if(!frame)return;frame.setAttribute('data-device',key);frame.style.setProperty('--ar',key==='auto'?viewportAr():(ar||'16 / 10'));` +
-    `chips.forEach(function(c){var on=c.getAttribute('data-device-chip')===key;c.classList.toggle('on',on);c.setAttribute('aria-pressed',on?'true':'false');});playSwap();restartDemo();}` +
-    `document.addEventListener('click',function(e){var chip=e.target.closest?e.target.closest('[data-device-chip]'):null;if(chip)setDevice(chip.getAttribute('data-device-chip'),chip.getAttribute('data-ar')||'');});` +
+    `function setDevice(key,ar){if(!frame)return;frame.setAttribute('data-device',key);frame.style.setProperty('--ar',key==='auto'?viewportAr():(key==='avatar'?'1 / 1':(ar||'16 / 10')));` +
+    `chips.forEach(function(c){var on=c.getAttribute('data-device-chip')===key;c.classList.toggle('on',on);c.setAttribute('aria-pressed',on?'true':'false');});` +
+    `if(replay)replay.hidden=key!=='duo';startFold();playSwap();}` +
+    `document.addEventListener('click',function(e){` +
+    `var chip=e.target.closest?e.target.closest('[data-device-chip]'):null;if(chip){setDevice(chip.getAttribute('data-device-chip'),chip.getAttribute('data-ar')||'');return;}` +
+    `if(e.target.closest?e.target.closest('[data-fold-replay]'):null){startFold();return;}});` +
     `window.addEventListener('resize',function(){if(frame&&frame.getAttribute('data-device')==='auto')frame.style.setProperty('--ar',viewportAr());});` +
-    `try{if(!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches))setPlaying(true);}catch(e){}` +
+    `if(frame&&replay)replay.hidden=frame.getAttribute('data-device')!=='duo';` +
     `function copyShare(url){if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(function(){toast('链接已复制，去分享给朋友吧');}).catch(function(){toast('复制失败，请手动复制地址栏链接');});return;}toast('请复制地址栏链接分享');}` +
     `document.addEventListener('click',function(e){var sh=e.target.closest?e.target.closest('[data-share]'):null;if(!sh)return;var url=location.href;var title=document.title;` +
     `if(navigator.share){try{navigator.share({title:title,url:url}).catch(function(err){if(err&&err.name==='AbortError')return;copyShare(url);});return;}catch(x){}}copyShare(url);});` +
@@ -194,7 +210,16 @@ export function AlbumPage(props: {
               电脑壁纸
             </a>
           </nav>
-          <span class="head-spacer"></span>
+          <form class="head-search" method="get" action="/search" role="search">
+            <input
+              class="head-search-input"
+              type="search"
+              name="q"
+              placeholder="搜索壁纸"
+              aria-label="搜索壁纸"
+              autocomplete="off"
+            />
+          </form>
         </header>
 
         <main class="wall-main">
@@ -209,48 +234,56 @@ export function AlbumPage(props: {
             <div class={`wall-detail${locked ? ' is-locked' : ''}`} data-shot={active.id}>
               {/* 左：设备预览区 */}
               <section class="wall-stage">
-                <div
-                  class={`wall-frame wall-frame-${dir}`}
-                  data-frame
-                  data-device={defaultDevice.key}
-                  style={`--ar:${defaultDevice.ar || (desktop ? '16 / 10' : '9 / 19.5')}`}
-                >
-                  <div class="wall-screen" data-demo-screen>
-                    <img
-                      class="wall-media"
-                      src={activeSrc}
-                      alt={activeName}
-                      title={activeName}
-                      width={activeW}
-                      height={activeH}
-                      loading="eager"
-                      decoding="async"
-                      fetchpriority="high"
-                      draggable="false"
-                    />
-                    {overlay ? (
-                      <span class="wm-layer" style={`background-image:${wmBg}`} aria-hidden="true"></span>
-                    ) : null}
-                    <span class="wall-demo-bar" aria-hidden="true"></span>
-                    <button
-                      class="wall-demo-toggle"
-                      type="button"
-                      data-demo-toggle
-                      aria-pressed="false"
-                      aria-label="播放演示"
-                    >
-                      <svg class="ico-play" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
-                        <path d="M8 5.2v13.6L19 12z" fill="currentColor" />
+                <div class="wall-device">
+                  <div
+                    class={`wall-frame wall-frame-${dir}`}
+                    data-frame
+                    data-device={defaultDevice.key}
+                    style={`--ar:${defaultDevice.ar || (desktop ? '16 / 10' : '9 / 19.5')}`}
+                  >
+                    <div class="wall-screen">
+                      <img
+                        class="wall-media"
+                        src={activeSrc}
+                        alt={activeName}
+                        title={activeName}
+                        width={activeW}
+                        height={activeH}
+                        loading="eager"
+                        decoding="async"
+                        fetchpriority="high"
+                        draggable="false"
+                      />
+                      {/* 折叠屏演示：左右两片屏幕沿铰链开合 */}
+                      <div class="wall-fold" aria-hidden="true">
+                        <span class="wall-fold-half one">
+                          <img src={activeSrc} alt="" />
+                        </span>
+                        <span class="wall-fold-half two">
+                          <img src={activeSrc} alt="" />
+                        </span>
+                        <span class="wall-fold-crease"></span>
+                      </div>
+                      {overlay ? (
+                        <span class="wm-layer" style={`background-image:${wmBg}`} aria-hidden="true"></span>
+                      ) : null}
+                    </div>
+                    {/* 折叠屏重播（仅双折叠 Duo 显示） */}
+                    <button class="fold-replay" type="button" data-fold-replay hidden>
+                      <svg viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
+                        <path d="M20 12a8 8 0 10-2.6 5.9M20 6v5h-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
                       </svg>
-                      <svg class="ico-pause" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
-                        <path d="M8.4 5.4v13.2M15.6 5.4v13.2" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
-                      </svg>
-                      <span data-demo-label>演示</span>
+                      重播
                     </button>
+                  </div>
+                  {/* 显示器支架（本机屏幕 / 带鱼屏 / 竖屏显示器） */}
+                  <div class="wall-stand" aria-hidden="true">
+                    <span class="wall-stand-neck"></span>
+                    <span class="wall-stand-base"></span>
                   </div>
                 </div>
 
-                {/* 设备预览切换条：笔记本 / 平板 / 双折叠 Duo / 三折叠 / 带鱼屏 … */}
+                {/* 设备预览切换条：本机屏幕 / 手机 / 平板 / 竖屏显示器 / 双折叠 Duo / 头像 … */}
                 <div class="device-bar" role="group" aria-label="切换预览设备">
                   {devices.map((d) => (
                     <button
@@ -266,15 +299,27 @@ export function AlbumPage(props: {
                 </div>
 
                 {/* 标签：显示在设备切换条下面 */}
-                <div class="wall-tags">
-                  <span class="wall-tag">#{album.title}</span>
-                  {tags.map((t) => (
-                    <a class="wall-tag tag" href={`/search?q=${encodeURIComponent(t)}`}>
-                      #{t}
-                    </a>
-                  ))}
-                </div>
+                {tags.length ? (
+                  <div class="wall-tags">
+                    {tags.map((t) => (
+                      <a class="wall-tag tag" href={`/search?q=${encodeURIComponent(t)}`}>
+                        #{t}
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
 
+                {/* 使用提示：放在标签下面 */}
+                <div class="wall-notes">
+                  <h3 class="wall-notes-title">使用提示</h3>
+                  <ol class="wall-notes-list">
+                    <li>购买后资源仅限个人欣赏使用，禁止二次售卖、分发商用。</li>
+                    <li>未经授权不得用于广告、印刷、产品包装等任何商业用途。</li>
+                    <li>请勿将壁纸上传到其他素材站、网盘群、公众号等渠道二次传播。</li>
+                    <li>资源为虚拟商品，购买后不支持退款，下载前请确认分辨率与设备是否匹配。</li>
+                    <li>如壁纸失效或涉及版权问题，请通过「关于我们」联系站长处理。</li>
+                  </ol>
+                </div>
               </section>
 
               {/* 右：信息与操作 */}
@@ -359,6 +404,12 @@ export function AlbumPage(props: {
                       <path d="M12 4.5v10M7.6 10.6L12 15l4.4-4.4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
                     </svg>
                   </a>
+                  <button class="wall-act wall-act-tip" type="button" data-tip-open aria-controls="wall-tip-panel" aria-label="打赏">
+                    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                      <path d="M12 20.5c-4.4-3.6-8-6.2-8-10a4.7 4.7 0 018-3.2 4.7 4.7 0 018 3.2c0 3.8-3.6 6.4-8 10z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+                    </svg>
+                    <span>打赏</span>
+                  </button>
                   <button class="wall-act wall-act-share" type="button" data-share aria-label="分享" title="分享">
                     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
                       <circle cx="18" cy="5.5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.7" />
@@ -370,17 +421,26 @@ export function AlbumPage(props: {
                   </button>
                 </div>
 
-                {/* 下载按钮下面的使用提示 */}
-                <div class="wall-notes">
-                  <h3 class="wall-notes-title">使用提示</h3>
-                  <ol class="wall-notes-list">
-                    <li>购买后资源仅限个人欣赏使用，禁止二次售卖、分发商用。</li>
-                    <li>未经授权不得用于广告、印刷、产品包装等任何商业用途。</li>
-                    <li>请勿将壁纸上传到其他素材站、网盘群、公众号等渠道二次传播。</li>
-                    <li>资源为虚拟商品，购买后不支持退款，下载前请确认分辨率与设备是否匹配。</li>
-                    <li>如壁纸失效或涉及版权问题，请通过「关于我们」联系站长处理。</li>
-                  </ol>
-                </div>
+                {channels.length ? (
+                  <section class="wall-tip" id="wall-tip-panel" data-tip-panel hidden>
+                    <h2 class="wall-tip-title">打赏支持</h2>
+                    <p class="wall-tip-note">喜欢这张壁纸？打赏请站长喝杯奶茶，感谢支持。</p>
+                    <div class="tip-amounts" role="group" aria-label="打赏金额">
+                      {TIP_AMOUNTS.map((f) => (
+                        <button
+                          class={`tip-amount${f === 500 ? ' on' : ''}`}
+                          type="button"
+                          data-tip-amount={f}
+                          aria-pressed={f === 500 ? 'true' : 'false'}
+                        >
+                          ¥{(f / 100).toFixed(0)}
+                        </button>
+                      ))}
+                    </div>
+                    <PayChannels channels={channels} />
+                    <p class="wall-pay-note">支付完成后页面会自动刷新，感谢你的支持。</p>
+                  </section>
+                ) : null}
 
                 {locked ? (
                   <section class="wall-pay" id="wall-pay-panel" data-pay-panel hidden>
@@ -390,7 +450,7 @@ export function AlbumPage(props: {
                       <span class="price-note">一次购买 · 可下载全部 {totalPhotos} 张</span>
                     </p>
                     {channels.length ? (
-                      <PayUI albumId={album.id} channels={channels} />
+                      <PayChannels channels={channels} />
                     ) : (
                       <p class="wall-pay-note">站长还没有开启支付通道，请联系站长。</p>
                     )}
@@ -423,14 +483,14 @@ export function AlbumPage(props: {
             </nav>
           ) : null}
 
+          {channels.length ? <PayModal albumId={album.id} /> : null}
+
           <SiteFooter settings={settings} />
         </main>
 
-        <SideDock />
-
         <div
           dangerouslySetInnerHTML={{
-            __html: headScript + dockScript + actionScript + (settings.antiCopy.enabled ? antiCopyScript : ''),
+            __html: headScript + actionScript + (settings.antiCopy.enabled ? antiCopyScript : ''),
           }}
         />
       </body>

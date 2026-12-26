@@ -127,10 +127,6 @@ export function HomePage(props: {
       }}
     >
       <main class="home cat-home">
-        <section class="cat-hero">
-          <SearchBox q={q} placeholder={`搜索${catText}的名称、标题、标签…`} />
-        </section>
-
         {q ? (
           <p class="search-result">
             搜索「{q}」· {total} 个结果
