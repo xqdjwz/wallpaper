@@ -136,9 +136,11 @@ export function AlbumPage(props: {
     `document.addEventListener('click',function(e){` +
     `function fmt(n){return String(n||0).replace(/\\B(?=(\\d{3})+(?!\\d))/g,',');}` +
     `var dl=e.target.closest?e.target.closest('[data-dl]'):null;if(dl){` +
+    `e.preventDefault();var href=dl.getAttribute('href');` +
+    `var t=document.querySelector('[data-dl-count]');` +
     `try{fetch('/api/d/'+id,{method:'POST',keepalive:true}).then(function(r){return r.json();}).then(function(d){` +
-    `var t=document.querySelector('[data-dl-count]');if(t&&d&&typeof d.downloads==='number')t.textContent=fmt(d.downloads);}).catch(function(){});}catch(x){}
-` +
+    `if(t&&d&&typeof d.downloads==='number')t.textContent=fmt(d.downloads);}).catch(function(){});}catch(x){}` +
+    `setTimeout(function(){var a=document.createElement('a');a.href=href;a.setAttribute('download','');a.style.display='none';document.body.appendChild(a);a.click();setTimeout(function(){a.remove();},400);},80);` +
     `return;}` +
     `var fv=e.target.closest?e.target.closest('[data-fav]'):null;if(!fv)return;e.preventDefault();` +
     `fetch('/api/fav/'+id,{method:'POST',credentials:'same-origin'}).then(function(r){return r.json();}).then(function(d){` +
