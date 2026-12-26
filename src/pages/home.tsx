@@ -32,7 +32,7 @@ function WallCards(props: { walls: WallCard[]; lazy: boolean }) {
     <>
       {walls.map((p, i) => {
         const dir = cardDir(p);
-        const name = p.title || photoName(p.album_title, p.seq, i + 1);
+        const name = photoName(p.album_title, p.seq, i + 1);
         const href = `/a/${encodeURIComponent(p.album_slug)}?w=${p.id}`;
         const tags = String(p.tags || '')
           .split(',')
@@ -43,7 +43,7 @@ function WallCards(props: { walls: WallCard[]; lazy: boolean }) {
           <a
             class={`wall-item wall-${dir}`}
             href={href}
-            title={`${name}${p.w && p.h ? ` · ${p.w}×${p.h}` : ''}${tags ? ' · ' + tags : ''}`}
+            title={`${p.title || name}${p.w && p.h ? ` · ${p.w}×${p.h}` : ''}${tags ? ' · ' + tags : ''}`}
           >
             {p.media === 'video' ? (
               <>

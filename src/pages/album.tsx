@@ -195,13 +195,15 @@ export function AlbumPage(props: {
     `document.addEventListener('fullscreenchange',function(){if(!document.fullscreenElement&&layer&&!layer.hidden){layer.hidden=true;document.documentElement.classList.remove('preview-open');if(pv){try{pv.pause();}catch(x){}}}});` +
     `document.addEventListener('keydown',function(e){if(e.key==='Escape'&&layer&&!layer.hidden)closePreview();});` +
 
-    /* 分享：优先系统分享，其次复制链接 */
+    /* 分享：优先系统分享，系统分享不可用 / 被拒绝时自动退回复制链接 */
+    `function copyShare(url){` +
+    `if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(function(){toast('链接已复制，去分享给朋友吧');}).catch(function(){toast('复制失败，请手动复制地址栏链接');});return;}` +
+    `toast('请复制地址栏链接分享');}` +
     `document.addEventListener('click',function(e){` +
     `var sh=e.target.closest?e.target.closest('[data-share]'):null;if(!sh)return;` +
     `var url=location.href;var title=document.title;` +
-    `if(navigator.share){navigator.share({title:title,url:url}).catch(function(){});return;}` +
-    `if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(function(){toast('链接已复制，去分享给朋友吧');}).catch(function(){toast('复制失败，请手动复制地址栏链接');});return;}` +
-    `toast('请复制地址栏链接分享');});` +
+    `if(navigator.share){try{navigator.share({title:title,url:url}).catch(function(err){if(err&&err.name==='AbortError')return;copyShare(url);});return;}catch(x){}}` +
+    `copyShare(url);});` +
     `})();</script>`;
 
   const pageHref = (p: number) => (p <= 1 ? `/a/${album.slug}` : `/a/${album.slug}?page=${p}`);
