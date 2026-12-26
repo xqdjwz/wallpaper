@@ -1,7 +1,7 @@
 import type { Album, Photo } from '../types';
 import type { SiteSettings } from '../settings';
 import { Shell } from './layout';
-import { imgPath, orientationOf, photoName, splitTags } from '../view';
+import { imgPath, orientationOf, photoName } from '../view';
 
 export interface CatAlbum extends Album {
   cover_id: number | null;
@@ -128,7 +128,6 @@ export function HomePage(props: {
     >
       <main class="home cat-home">
         <section class="cat-hero">
-          <h1 class="cat-hero-title">{catText}</h1>
           <SearchBox q={q} placeholder={`搜索${catText}的名称、标题、标签…`} />
         </section>
 
@@ -153,33 +152,13 @@ export function HomePage(props: {
           </div>
         ) : (
           <div class="wall-sets">
-            {sets.map((set) => {
-              const href = `/a/${encodeURIComponent(set.slug)}`;
-              const tags = splitTags(set.tags);
-              return (
-                <section class="wall-set">
-                  <header class="wall-set-head">
-                    <div class="wall-set-copy">
-                      <h2 class="wall-set-title">{set.title}</h2>
-                      {tags.length ? (
-                        <div class="wall-set-tags">
-                          {tags.map((tag) => (
-                            <a class="wall-tag tag" href={`/search?q=${encodeURIComponent(tag)}`}>
-                              #{tag}
-                            </a>
-                          ))}
-                        </div>
-                      ) : null}
-                      {set.description ? <p class="wall-set-desc">{set.description}</p> : null}
-                    </div>
-                    <a class="wall-set-link" href={href}>查看套集</a>
-                  </header>
-                  <div class={`wall-grid wall-${cat}`}>
-                    <WallCards walls={set.walls} lazy={settings.lazy} />
-                  </div>
-                </section>
-              );
-            })}
+            {sets.map((set) => (
+              <section class="wall-set">
+                <div class={`wall-grid wall-${cat}`}>
+                  <WallCards walls={set.walls} lazy={settings.lazy} />
+                </div>
+              </section>
+            ))}
           </div>
         )}
 

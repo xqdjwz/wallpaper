@@ -141,6 +141,7 @@ export function AlbumPage(props: {
     `function showPay(){var pay=document.querySelector('[data-pay-panel]');if(pay){pay.hidden=false;pay.scrollIntoView({behavior:'smooth',block:'center'});}}` +
     `document.addEventListener('click',function(e){` +
     `var payBtn=e.target.closest?e.target.closest('[data-pay-open]'):null;if(payBtn){showPay();return;}` +
+    `var demoBtn=e.target.closest?e.target.closest('[data-demo-toggle]'):null;if(demoBtn){setPlaying(!playing);return;}` +
     `var dl=e.target.closest?e.target.closest('[data-dl]'):null;if(!dl)return;` +
     `if(dl.hasAttribute('data-paywall')){e.preventDefault();showPay();return;}` +
     `e.preventDefault();var href=dl.getAttribute('href');var t=document.querySelector('[data-dl-count]');` +
@@ -148,11 +149,17 @@ export function AlbumPage(props: {
     `setTimeout(function(){var a=document.createElement('a');a.href=href;a.setAttribute('download','');a.style.display='none';document.body.appendChild(a);a.click();setTimeout(function(){a.remove();},400);},80);` +
     `});` +
     `var frame=document.querySelector('[data-frame]');var chips=[].slice.call(document.querySelectorAll('[data-device-chip]'));` +
+    `var screenEl=document.querySelector('[data-demo-screen]');var demoBtn=document.querySelector('[data-demo-toggle]');var demoLabel=document.querySelector('[data-demo-label]');var playing=false;` +
+    `function setPlaying(on){if(!screenEl)return;playing=on;screenEl.classList.toggle('is-playing',on);if(demoBtn){demoBtn.setAttribute('aria-pressed',on?'true':'false');demoBtn.setAttribute('aria-label',on?'暂停演示':'播放演示');}if(demoLabel)demoLabel.textContent=on?'暂停':'演示';}` +
+    `function restartDemo(){if(!screenEl)return;screenEl.classList.remove('is-playing');void screenEl.offsetWidth;if(playing)setPlaying(true);}` +
+    `var swapTimer=0;` +
+    `function playSwap(){if(!frame)return;frame.classList.remove('is-swap');void frame.offsetWidth;frame.classList.add('is-swap');clearTimeout(swapTimer);swapTimer=setTimeout(function(){frame.classList.remove('is-swap');},520);}` +
     `function viewportAr(){return (window.innerWidth/Math.max(1,window.innerHeight)).toFixed(4);}` +
     `function setDevice(key,ar){if(!frame)return;frame.setAttribute('data-device',key);frame.style.setProperty('--ar',key==='auto'?viewportAr():(ar||'16 / 10'));` +
-    `chips.forEach(function(c){var on=c.getAttribute('data-device-chip')===key;c.classList.toggle('on',on);c.setAttribute('aria-pressed',on?'true':'false');});}` +
+    `chips.forEach(function(c){var on=c.getAttribute('data-device-chip')===key;c.classList.toggle('on',on);c.setAttribute('aria-pressed',on?'true':'false');});playSwap();restartDemo();}` +
     `document.addEventListener('click',function(e){var chip=e.target.closest?e.target.closest('[data-device-chip]'):null;if(chip)setDevice(chip.getAttribute('data-device-chip'),chip.getAttribute('data-ar')||'');});` +
     `window.addEventListener('resize',function(){if(frame&&frame.getAttribute('data-device')==='auto')frame.style.setProperty('--ar',viewportAr());});` +
+    `try{if(!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches))setPlaying(true);}catch(e){}` +
     `function copyShare(url){if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(function(){toast('链接已复制，去分享给朋友吧');}).catch(function(){toast('复制失败，请手动复制地址栏链接');});return;}toast('请复制地址栏链接分享');}` +
     `document.addEventListener('click',function(e){var sh=e.target.closest?e.target.closest('[data-share]'):null;if(!sh)return;var url=location.href;var title=document.title;` +
     `if(navigator.share){try{navigator.share({title:title,url:url}).catch(function(err){if(err&&err.name==='AbortError')return;copyShare(url);});return;}catch(x){}}copyShare(url);});` +
@@ -208,7 +215,7 @@ export function AlbumPage(props: {
                   data-device={defaultDevice.key}
                   style={`--ar:${defaultDevice.ar || (desktop ? '16 / 10' : '9 / 19.5')}`}
                 >
-                  <div class="wall-screen">
+                  <div class="wall-screen" data-demo-screen>
                     <img
                       class="wall-media"
                       src={activeSrc}
@@ -224,6 +231,22 @@ export function AlbumPage(props: {
                     {overlay ? (
                       <span class="wm-layer" style={`background-image:${wmBg}`} aria-hidden="true"></span>
                     ) : null}
+                    <span class="wall-demo-bar" aria-hidden="true"></span>
+                    <button
+                      class="wall-demo-toggle"
+                      type="button"
+                      data-demo-toggle
+                      aria-pressed="false"
+                      aria-label="播放演示"
+                    >
+                      <svg class="ico-play" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
+                        <path d="M8 5.2v13.6L19 12z" fill="currentColor" />
+                      </svg>
+                      <svg class="ico-pause" viewBox="0 0 24 24" width="13" height="13" aria-hidden="true">
+                        <path d="M8.4 5.4v13.2M15.6 5.4v13.2" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+                      </svg>
+                      <span data-demo-label>演示</span>
+                    </button>
                   </div>
                 </div>
 
@@ -242,20 +265,21 @@ export function AlbumPage(props: {
                   ))}
                 </div>
 
+                {/* 标签：显示在设备切换条下面 */}
+                <div class="wall-tags">
+                  <span class="wall-tag">#{album.title}</span>
+                  {tags.map((t) => (
+                    <a class="wall-tag tag" href={`/search?q=${encodeURIComponent(t)}`}>
+                      #{t}
+                    </a>
+                  ))}
+                </div>
+
               </section>
 
               {/* 右：信息与操作 */}
               <aside class="wall-side">
                 <div class="wall-info-card">
-                  <div class="wall-tags">
-                    <span class="wall-tag">#{album.title}</span>
-                    {tags.map((t) => (
-                      <a class="wall-tag tag" href={`/search?q=${encodeURIComponent(t)}`}>
-                        #{t}
-                      </a>
-                    ))}
-                  </div>
-
                   <dl class="wall-facts">
                     <div class="wall-fact">
                       <dt>
@@ -320,22 +344,8 @@ export function AlbumPage(props: {
                   <p class="wall-desc">{album.description || `${activeName} · ${activeW}×${activeH} 高清${dirText}`}</p>
                 </div>
 
-                {/* 作者条 */}
-                <div class="wall-author">
-                  <span class="wall-avatar" aria-hidden="true">
-                    <svg viewBox="0 0 32 32" width="28" height="28">
-                      <path d="M16 26c-5-4-10-7-10-12a6 6 0 0110-4 6 6 0 0110 4c0 5-5 8-10 12z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
-                      <circle cx="16" cy="14" r="2.6" fill="currentColor" />
-                    </svg>
-                  </span>
-                  <div class="wall-author-text">
-                    <b class="wall-author-name">{settings.siteName}</b>
-                    <span class="wall-author-sign">签名：做 个 梦 给 你 ~</span>
-                  </div>
-                </div>
-
                 {/* 底部操作条：下载 / 分享 */}
-                <div class={`wall-actions${locked ? ' wall-actions-locked' : ''}`}>
+                <div class="wall-actions">
                   <a
                     class="wall-act wall-act-download"
                     href={downloadPath(active)}
@@ -349,14 +359,6 @@ export function AlbumPage(props: {
                       <path d="M12 4.5v10M7.6 10.6L12 15l4.4-4.4M5 19h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
                     </svg>
                   </a>
-                  {locked ? (
-                    <button class="wall-act wall-act-purchase" type="button" data-pay-open aria-controls="wall-pay-panel">
-                      <span>购买下载</span>
-                      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
-                        <path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-                      </svg>
-                    </button>
-                  ) : null}
                   <button class="wall-act wall-act-share" type="button" data-share aria-label="分享" title="分享">
                     <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
                       <circle cx="18" cy="5.5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.7" />
