@@ -72,6 +72,19 @@ const MOBILE_DEVICES: DevicePreset[] = [
   { key: 'avatar', label: '头像', ar: '1 / 1' },
 ];
 
+/** 裁剪快捷比例（下载前的可编辑面板用） */
+const RATIOS: { label: string; value: number }[] = [
+  { label: '3:2', value: 3 / 2 },
+  { label: '4:3', value: 4 / 3 },
+  { label: '5:4', value: 5 / 4 },
+  { label: '7:3', value: 7 / 3 },
+  { label: '7:5', value: 7 / 5 },
+  { label: '8:5', value: 8 / 5 },
+  { label: '16:9', value: 16 / 9 },
+  { label: '9:16', value: 9 / 16 },
+  { label: '1:1', value: 1 },
+];
+
 /** 屏幕图标（信息卡「分类」那一行） */
 function DeviceIcon(props: { desktop: boolean }) {
   return props.desktop ? (
@@ -154,6 +167,7 @@ export function AlbumPage(props: {
     `if(e.target&&e.target.classList&&e.target.classList.contains('modal')){e.target.hidden=true;return;}` +
     `var dl=e.target.closest?e.target.closest('[data-dl]'):null;if(!dl)return;` +
     `if(dl.hasAttribute('data-paywall')){e.preventDefault();showPay();return;}` +
+    `if(window.wpOpenEditor){e.preventDefault();window.wpOpenEditor();return;}` +
     `e.preventDefault();var href=dl.getAttribute('href');var t=document.querySelector('[data-dl-count]');` +
     `try{fetch('/api/d/'+id,{method:'POST',keepalive:true}).then(function(r){return r.json();}).then(function(d){if(t&&d&&typeof d.downloads==='number')t.textContent=fmt(d.downloads);}).catch(function(){});}catch(x){}` +
     `setTimeout(function(){var a=document.createElement('a');a.href=href;a.setAttribute('download','');a.style.display='none';document.body.appendChild(a);a.click();setTimeout(function(){a.remove();},400);},80);` +
@@ -449,7 +463,7 @@ export function AlbumPage(props: {
             </div>
           )}
 
-          {/* 赞赏码弹层：后台「站点设置 → 打赏」上传后，点打赏直接显示 */}
+          {/* 赞赏码弹层：后台「支付配置 → 打赏」上传后，点打赏直接显示 */}
           {settings.tip.enabled && settings.tip.qrUrl ? (
             <div class="modal" id="tip-modal" hidden>
               <div class="modal-box">
@@ -463,6 +477,102 @@ export function AlbumPage(props: {
                 <p class="modal-sub">{settings.tip.note || '感谢你的支持！'}</p>
               </div>
             </div>
+          ) : null}
+
+          {/* 下载前的人机验证 */}
+          {active ? (
+            <div class="modal" id="verify-modal" hidden>
+              <div class="modal-box verify-box">
+                <button class="modal-close" type="button" aria-label="关闭" data-close>
+                  ×
+                </button>
+                <p class="modal-title">安全验证</p>
+                <p class="modal-sub">按住滑块拖到最右边，通过后即可编辑和下载</p>
+                <div class="verify-track" data-verify-track>
+                  <span class="verify-bar" data-verify-bar></span>
+                  <span class="verify-text" data-verify-text>向右拖动滑块</span>
+                  <span class="verify-handle" data-verify-handle aria-hidden="true">→</span>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {/* 通过验证后的可编辑裁剪面板 */}
+          {active ? (
+            <div class="modal" id="editor-modal" hidden>
+              <div class="modal-box ed-box">
+                <button class="modal-close" type="button" aria-label="关闭" data-close>
+                  ×
+                </button>
+                <div class="ed-head">
+                  <p class="modal-title">编辑与下载</p>
+                  <span class="ed-size" data-ed-size></span>
+                </div>
+                <div class="ed-body">
+                  <div class="ed-stage-wrap">
+                    <div class="ed-stage" data-ed-stage>
+                      <img class="ed-img" data-ed-img src={activeSrc} alt={activeName} draggable="false" />
+                      <div class="ed-crop" data-ed-crop>
+                        <span class="ed-grid" aria-hidden="true"></span>
+                        <span class="ed-handle nw" data-ed-handle="nw"></span>
+                        <span class="ed-handle ne" data-ed-handle="ne"></span>
+                        <span class="ed-handle sw" data-ed-handle="sw"></span>
+                        <span class="ed-handle se" data-ed-handle="se"></span>
+                      </div>
+                    </div>
+                    <p class="ed-hint">拖动选框可移动，拖四角可缩放</p>
+                  </div>
+                  <aside class="ed-panel">
+                    <div class="ed-block">
+                      <span class="ed-label">快捷比例</span>
+                      <div class="ed-ratios" data-ed-ratios>
+                        {RATIOS.map((r) => (
+                          <button class="ed-ratio" type="button" data-ed-ratio={String(r.value)}>
+                            {r.label}
+                          </button>
+                        ))}
+                        <button class="ed-ratio on" type="button" data-ed-ratio="0">
+                          自由
+                        </button>
+                      </div>
+                      <button class="ed-btn" type="button" data-ed-screen>
+                        获取设备分辨率
+                      </button>
+                    </div>
+                    <div class="ed-block">
+                      <span class="ed-label">裁剪预览</span>
+                      <div class="ed-prev">
+                        <canvas data-ed-prev></canvas>
+                      </div>
+                    </div>
+                    <div class="ed-actions">
+                      <button class="btn ghost" type="button" data-ed-reset>
+                        重新开始
+                      </button>
+                      <button class="btn primary" type="button" data-ed-export>
+                        导出裁剪图
+                      </button>
+                    </div>
+                    <a class="ed-origin" href={downloadPath(active)} data-origin-dl download>
+                      直接下载原图
+                    </a>
+                  </aside>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {active ? (
+            <>
+              <div
+                id="dl-ctx"
+                data-id={active.id}
+                data-src={activeSrc}
+                data-origin={downloadPath(active)}
+                hidden
+              ></div>
+              <script src="/editor.js" />
+            </>
           ) : null}
 
           {props.totalPages > 1 ? (

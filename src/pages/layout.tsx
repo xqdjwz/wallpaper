@@ -11,7 +11,7 @@ export interface Meta {
   cat?: Orientation;
 }
 
-export const ASSET_V = '10';
+export const ASSET_V = '12';
 
 export function doc(node: unknown): string {
   return '<!DOCTYPE html>' + String(node);

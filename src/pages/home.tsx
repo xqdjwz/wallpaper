@@ -67,29 +67,7 @@ function WallCards(props: { walls: WallCard[]; lazy: boolean }) {
   );
 }
 
-/** 搜索框（类目页与搜索页共用） */
-function SearchBox(props: { q: string; placeholder: string }) {
-  return (
-    <form class="search cat-search" method="get" action="/search" role="search">
-      <svg class="search-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-        <circle cx="9" cy="9" r="5.6" fill="none" stroke="currentColor" stroke-width="1.5" />
-        <path d="M13.2 13.2L17 17" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-      </svg>
-      <input
-        class="search-input"
-        type="search"
-        name="q"
-        value={props.q}
-        placeholder={props.placeholder}
-        autocomplete="off"
-        aria-label="搜索壁纸"
-      />
-      <button class="search-btn" type="submit">
-        搜索
-      </button>
-    </form>
-  );
-}
+/** 搜索框已统一放在顶栏右上角，这里不再单独渲染 */
 
 /**
  * 首页 / 类目页：一次只展示一个类目（手机壁纸 或 电脑壁纸），
@@ -210,11 +188,10 @@ export function SearchPage(props: { settings: SiteSettings; q: string; walls: Wa
                   按名称、标题、标签匹配
                 </>
               ) : (
-                '输入关键词，支持壁纸名称、标题与标签'
+                '在右上角搜索框输入关键词，支持壁纸名称、标题与标签'
               )}
             </p>
           </div>
-          <SearchBox q={q} placeholder="搜索名称、标题、标签…" />
         </section>
 
         {q && walls.length === 0 ? (
