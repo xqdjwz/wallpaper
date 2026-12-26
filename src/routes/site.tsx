@@ -392,6 +392,16 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
     return new Response(obj.body, { headers });
   }
 
+  /* 赞赏码图片：后台「站点设置 → 打赏」上传，存 R2 的 site/tip-qr */
+  app.get('/s/tip-qr', async (c) => {
+    const obj = await c.env.BUCKET.get('site/tip-qr');
+    if (!obj) return c.notFound();
+    const mime = obj.httpMetadata?.contentType || 'image/png';
+    return new Response(obj.body, {
+      headers: { 'content-type': mime, 'cache-control': 'public, max-age=300' },
+    });
+  });
+
   /* 页面里显示的壁纸：/i/:id/:token */
   app.get('/i/:id/:token?', (c) => serveImage(c, Number(c.req.param('id')), c.req.param('token'), false));
 

@@ -1022,6 +1022,7 @@
     var c = s.compress;
     var ac = s.antiCopy;
     var p = s.pay;
+    var tip = s.tip || { enabled: false, qrUrl: '', note: '' };
     var pg = s.paging || { photoPageSize: 0, albumPageSize: 0 };
 
     view.innerHTML =
@@ -1038,6 +1039,18 @@
       '<label class="field"><span>SEO 关键词</span><input type="text" data-set="seoKeywords" value="' + esc(s.seoKeywords) + '"></label>' +
       '<p class="muted">壁纸按图片自身比例完整显示：手机壁纸竖屏、电脑壁纸横屏，首页和类目页都不裁切、上下不留黑边。</p>' +
       '</div>' +
+
+      '<div class="card"><h3>打赏 / 赞赏码</h3>' +
+      '<div class="row">' +
+      '<label class="check"><input type="checkbox" data-set="tip.enabled"' + (tip.enabled ? ' checked' : '') + '> 详情页显示「打赏」按钮</label>' +
+      '<label class="field"><span>打赏说明（显示在收款码下面）</span><input type="text" data-set="tip.note" value="' + esc(tip.note || '') + '"></label>' +
+      '</div>' +
+      '<div class="row">' +
+      '<label class="field"><span>收款码图片（≤5MB，上传后自动保存）</span><input type="file" id="tip-qr-file" accept="image/*"></label>' +
+      '<input type="hidden" data-set="tip.qrUrl" id="tip-qr-url" value="' + esc(tip.qrUrl || '') + '">' +
+      (tip.qrUrl ? '<img src="' + esc(tip.qrUrl) + '" alt="赞赏码" style="max-width:180px;border-radius:10px;background:#fff;padding:8px">' : '') +
+      '</div>' +
+      '<p class="muted">前台点「打赏」会直接弹出这张收款码；没上传时点按钮会提示站长还没设置赞赏码。</p></div>' +
 
       '<div class="card"><h3>水印</h3>' +
       '<div class="row">' +
@@ -1528,8 +1541,29 @@
   });
 
   /* 切类目 / 滑块数值联动 */
-  document.addEventListener('change', function (e) {
+  document.addEventListener('change', async function (e) {
     var t = e.target;
+    if (t.id === 'tip-qr-file' && t.files && t.files[0]) {
+      var tf = t.files[0];
+      try {
+        toast('赞赏码上传中…');
+        var res = await fetch('/api/admin/tip-qr', {
+          method: 'POST',
+          headers: { 'content-type': tf.type || 'image/png' },
+          body: tf
+        });
+        var d = await res.json().catch(function () { return {}; });
+        if (!res.ok || !d.url) throw new Error((d && d.error) || '上传失败');
+        var hid = document.getElementById('tip-qr-url');
+        if (hid) hid.value = d.url;
+        await saveSettings();
+        await renderSettings();
+        toast('赞赏码已上传并保存');
+      } catch (err) {
+        toast(err.message || '上传失败', true);
+      }
+      return;
+    }
     if (t.id === 'photo-album') {
       state.photoAlbum = Number(t.value);
       state.photoPage = 1;

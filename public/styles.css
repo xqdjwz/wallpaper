@@ -415,31 +415,36 @@ html.theme-light .page-wall { background: var(--bg); }
 html.theme-light .wall-stand-neck { background: linear-gradient(90deg, #b6bfcd 0%, #e7ecf3 42%, #c2cad6 62%, #9aa4b4 100%); }
 html.theme-light .wall-stand-base { background: linear-gradient(180deg, #dfe5ee 0%, #c2cad6 45%, #9aa4b4 100%); }
 
-/* 折叠屏演示：左右两片屏幕沿铰链开合（仅「双折叠 Duo」播放） */
-.wall-fold {
+/* 折叠屏演示：双折叠两片 / 三折叠三片，沿铰链开合 */
+.wall-fold,
+.wall-tri {
   position: absolute;
   inset: 0;
   display: none;
   perspective: 1400px;
   pointer-events: none;
 }
-.wall-frame[data-device="duo"] .wall-fold { display: block; }
-.wall-frame[data-device="duo"] .wall-media { visibility: hidden; }
+.wall-frame[data-device="duo"] .wall-fold,
+.wall-frame[data-device="tri"] .wall-tri { display: block; }
+.wall-frame[data-device="duo"] .wall-media,
+.wall-frame[data-device="tri"] .wall-media,
+.wall-frame[data-device="duo"] .wall-media-blur,
+.wall-frame[data-device="tri"] .wall-media-blur { visibility: hidden; }
 
-.wall-fold-half {
+.wall-fold-half,
+.wall-tri-panel {
   position: absolute;
   top: 0;
-  width: 50%;
   height: 100%;
   overflow: hidden;
   background: #000;
   backface-visibility: hidden;
 }
+.wall-fold-half { width: 50%; }
 .wall-fold-half.one { left: 0; transform-origin: right center; border-radius: 8px 0 0 8px; box-shadow: inset -20px 0 26px -18px rgba(0, 0, 0, 0.85); }
 .wall-fold-half.two { right: 0; transform-origin: left center; border-radius: 0 8px 8px 0; box-shadow: inset 20px 0 26px -18px rgba(0, 0, 0, 0.85); }
-.wall-fold-half img { position: absolute; top: 0; height: 100%; width: 200%; object-fit: contain; background: #08090c; display: block; }
+.wall-fold-half img { position: absolute; top: 0; left: -100%; height: 100%; width: 200%; object-fit: cover; background: #08090c; display: block; }
 .wall-fold-half.one img { left: 0; }
-.wall-fold-half.two img { left: -100%; }
 .wall-fold-crease {
   position: absolute;
   top: 0;
@@ -450,8 +455,19 @@ html.theme-light .wall-stand-base { background: linear-gradient(180deg, #dfe5ee 
   background: linear-gradient(90deg, rgba(0, 0, 0, 0.55), rgba(255, 255, 255, 0.16), rgba(0, 0, 0, 0.55));
 }
 
+.wall-tri-panel { width: 33.3333%; }
+.wall-tri-panel.one { left: 0; transform-origin: right center; border-radius: 8px 0 0 8px; box-shadow: inset -16px 0 22px -16px rgba(0, 0, 0, 0.85); }
+.wall-tri-panel.two { left: 33.3333%; }
+.wall-tri-panel.three { left: 66.6666%; transform-origin: left center; border-radius: 0 8px 8px 0; box-shadow: inset 16px 0 22px -16px rgba(0, 0, 0, 0.85); }
+.wall-tri-panel img { position: absolute; top: 0; height: 100%; width: 300%; object-fit: cover; background: #08090c; display: block; }
+.wall-tri-panel.one img { left: 0; }
+.wall-tri-panel.two img { left: -100%; }
+.wall-tri-panel.three img { left: -200%; }
+
 .wall-frame[data-device="duo"].is-fold .wall-fold-half.one { animation: wall-fold-l 4.4s ease-in-out infinite; }
 .wall-frame[data-device="duo"].is-fold .wall-fold-half.two { animation: wall-fold-r 4.4s ease-in-out infinite; }
+.wall-frame[data-device="tri"].is-fold .wall-tri-panel.one { animation: wall-fold-l 4.8s ease-in-out infinite; }
+.wall-frame[data-device="tri"].is-fold .wall-tri-panel.three { animation: wall-fold-r 4.8s ease-in-out infinite; }
 
 @keyframes wall-fold-l {
   0%, 100% { transform: rotateY(0deg); }
@@ -495,11 +511,23 @@ html.theme-light .wall-frame { background: linear-gradient(160deg, #dfe5ef 0%, #
   transition: inset 0.45s ease, border-radius 0.45s ease;
 }
 
+.wall-media-blur {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: blur(22px) brightness(0.55);
+  transform: scale(1.18);
+  pointer-events: none;
+}
+
 .wall-media {
   display: block;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
   object-position: center;
   border-radius: 0;
   background: #08090c;
@@ -594,10 +622,11 @@ html.theme-light .wall-frame[data-device="laptop"]::after { background: linear-g
   pointer-events: none;
 }
 
-/* 头像：圆形预览 */
+/* 头像：圆形预览 —— 整张图完整显示，空白处用同一张图虚化填满 */
 .wall-frame[data-device="avatar"] { border-radius: 50%; padding: 6px; }
 .wall-frame[data-device="avatar"] .wall-screen { inset: 6px; border-radius: 50%; }
-.wall-frame[data-device="avatar"] .wall-media { object-fit: cover; }
+.wall-frame[data-device="avatar"] .wall-media { object-fit: contain; position: relative; }
+.wall-frame[data-device="avatar"] .wall-media-blur { display: block; }
 
 .wm-layer {
   position: absolute;
@@ -847,60 +876,22 @@ html.theme-light .wall-act-download { color: #fff; background: linear-gradient(1
 }
 
 .wall-pay-price { margin: 16px 0; display: flex; flex-direction: column; gap: 4px; }
-.wall-pay .pay-channels,
-.wall-tip .pay-channels { display: flex; flex-direction: column; gap: 10px; }
+.wall-pay .pay-channels { display: flex; flex-direction: column; gap: 10px; }
 .wall-pay-note { margin: 14px 0 0; color: var(--ink-3); font-size: 12px; }
 .wall-pay[hidden] { display: none; }
 
-/* 打赏区 */
-.wall-tip {
-  padding: 22px;
-  border-radius: 18px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  text-align: center;
+/* 赞赏码弹层：直接显示后台设置的收款码 */
+.tip-qr {
+  display: inline-block;
+  margin: 2px auto 0;
+  padding: 10px;
+  max-width: 240px;
+  background: #fff;
+  border-radius: 14px;
+  line-height: 0;
 }
 
-.wall-tip[hidden] { display: none; }
-
-.wall-tip-title {
-  margin: 0;
-  font-family: var(--serif);
-  font-size: clamp(17px, 2.4vw, 21px);
-  letter-spacing: 0.06em;
-}
-
-.wall-tip-note { margin: 6px 0 14px; color: var(--ink-2); font-size: 12.5px; }
-
-.tip-amounts {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-  margin-bottom: 14px;
-  flex-wrap: wrap;
-}
-
-.tip-amount {
-  min-width: 58px;
-  padding: 8px 12px;
-  font-family: inherit;
-  font-size: 13.5px;
-  color: var(--ink-2);
-  background: var(--bg-2);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  cursor: pointer;
-  transition: color 0.2s ease, background 0.2s ease, border-color 0.2s ease;
-}
-
-.tip-amount:hover { color: var(--ink); border-color: var(--line-2); }
-
-.tip-amount.on {
-  color: var(--pay-ink);
-  background: linear-gradient(135deg, var(--pay), var(--pay-2));
-  border-color: transparent;
-  font-weight: 600;
-}
+.tip-qr img { display: block; width: 100%; height: auto; border-radius: 8px; }
 
 .page-nav {
   display: flex;
@@ -1085,8 +1076,15 @@ html.theme-light .wall-act-download { color: #fff; background: linear-gradient(1
 /* -------------------------------- 响应式 -------------------------------- */
 
 @media (max-width: 1080px) {
-  .wall-detail { grid-template-columns: 1fr; gap: 22px; }
+  /* 窄屏 / 手机：单列排布，使用提示放到最下面 */
+  .wall-detail { display: flex; flex-direction: column; align-items: stretch; gap: 18px; }
   .wall-side { gap: 14px; }
+  .wall-stage { display: contents; }
+  .wall-device { order: 1; align-self: stretch; }
+  .wall-stage > .device-bar { order: 2; }
+  .wall-stage > .wall-tags { order: 3; }
+  .wall-side { order: 4; }
+  .wall-stage > .wall-notes { order: 5; }
   .wall-frame { width: min(100%, calc(52vh * var(--ar, 1.6))); }
 }
 
@@ -1141,5 +1139,6 @@ html.theme-light .wall-act-download { color: #fff; background: linear-gradient(1
 
 @media (prefers-reduced-motion: reduce) {
   .wall-fold-half,
+  .wall-tri-panel,
   .wall-frame.is-swap .wall-screen { animation: none !important; }
 }

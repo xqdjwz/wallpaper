@@ -8,10 +8,7 @@ export interface PayChannel {
   name: string;
 }
 
-/** 打赏金额（分） */
-const TIP_AMOUNTS = [200, 500, 1000, 2000];
-
-/** 支付通道按钮（解锁面板与打赏面板共用） */
+/** 支付通道按钮（解锁面板用） */
 export function PayChannels(props: { channels: PayChannel[] }) {
   return (
     <div class="pay-channels">
@@ -149,13 +146,12 @@ export function AlbumPage(props: {
     `function toast(m){var el=document.querySelector('.toast');if(!el){el=document.createElement('div');el.className='toast';document.body.appendChild(el);}el.textContent=m;el.className='toast on';clearTimeout(el._t);el._t=setTimeout(function(){el.className='toast';},2200);}` +
     `function fmt(n){return String(n||0).replace(/\\B(?=(\\d{3})+(?!\\d))/g,',');}` +
     `function showPay(){var pay=document.querySelector('[data-pay-panel]');if(pay){pay.hidden=false;pay.scrollIntoView({behavior:'smooth',block:'center'});}}` +
-    `function showTip(){var tip=document.querySelector('[data-tip-panel]');if(tip){tip.hidden=false;tip.scrollIntoView({behavior:'smooth',block:'center'});}}` +
+    `function openModal(id){var m=document.getElementById(id);if(m)m.hidden=false;}` +
     `document.addEventListener('click',function(e){` +
     `var payBtn=e.target.closest?e.target.closest('[data-pay-open]'):null;if(payBtn){showPay();return;}` +
-    `var tipBtn=e.target.closest?e.target.closest('[data-tip-open]'):null;if(tipBtn){showTip();return;}` +
-    `var tipAmt=e.target.closest?e.target.closest('[data-tip-amount]'):null;if(tipAmt){` +
-    `var box=tipAmt.closest('[data-tip-panel]')||document;var all=box.querySelectorAll('[data-tip-amount]');` +
-    `for(var i=0;i<all.length;i++){var on=all[i]===tipAmt;all[i].classList.toggle('on',on);all[i].setAttribute('aria-pressed',on?'true':'false');}return;}` +
+    `var tipBtn=e.target.closest?e.target.closest('[data-tip-open]'):null;if(tipBtn){var tm=document.getElementById('tip-modal');if(tm){tm.hidden=false;}else{toast('站长还没有设置赞赏码');}return;}` +
+    `var mClose=e.target.closest?e.target.closest('[data-close]'):null;if(mClose){var mm=mClose.closest('.modal');if(mm)mm.hidden=true;return;}` +
+    `if(e.target&&e.target.classList&&e.target.classList.contains('modal')){e.target.hidden=true;return;}` +
     `var dl=e.target.closest?e.target.closest('[data-dl]'):null;if(!dl)return;` +
     `if(dl.hasAttribute('data-paywall')){e.preventDefault();showPay();return;}` +
     `e.preventDefault();var href=dl.getAttribute('href');var t=document.querySelector('[data-dl-count]');` +
@@ -164,18 +160,19 @@ export function AlbumPage(props: {
     `});` +
     `var frame=document.querySelector('[data-frame]');var chips=[].slice.call(document.querySelectorAll('[data-device-chip]'));` +
     `var replay=document.querySelector('[data-fold-replay]');` +
+    `function isFold(key){return key==='duo'||key==='tri';}` +
     `var swapTimer=0;` +
     `function playSwap(){if(!frame)return;frame.classList.remove('is-swap');void frame.offsetWidth;frame.classList.add('is-swap');clearTimeout(swapTimer);swapTimer=setTimeout(function(){frame.classList.remove('is-swap');},520);}` +
-    `function startFold(){if(!frame)return;frame.classList.remove('is-fold');if(frame.getAttribute('data-device')!=='duo')return;void frame.offsetWidth;frame.classList.add('is-fold');}` +
+    `function startFold(){if(!frame)return;frame.classList.remove('is-fold');if(!isFold(frame.getAttribute('data-device')))return;void frame.offsetWidth;frame.classList.add('is-fold');}` +
     `function viewportAr(){return (window.innerWidth/Math.max(1,window.innerHeight)).toFixed(4);}` +
     `function setDevice(key,ar){if(!frame)return;frame.setAttribute('data-device',key);frame.style.setProperty('--ar',key==='auto'?viewportAr():(key==='avatar'?'1 / 1':(ar||'16 / 10')));` +
     `chips.forEach(function(c){var on=c.getAttribute('data-device-chip')===key;c.classList.toggle('on',on);c.setAttribute('aria-pressed',on?'true':'false');});` +
-    `if(replay)replay.hidden=key!=='duo';startFold();playSwap();}` +
+    `if(replay)replay.hidden=!isFold(key);startFold();playSwap();}` +
     `document.addEventListener('click',function(e){` +
     `var chip=e.target.closest?e.target.closest('[data-device-chip]'):null;if(chip){setDevice(chip.getAttribute('data-device-chip'),chip.getAttribute('data-ar')||'');return;}` +
     `if(e.target.closest?e.target.closest('[data-fold-replay]'):null){startFold();return;}});` +
     `window.addEventListener('resize',function(){if(frame&&frame.getAttribute('data-device')==='auto')frame.style.setProperty('--ar',viewportAr());});` +
-    `if(frame&&replay)replay.hidden=frame.getAttribute('data-device')!=='duo';` +
+    `if(frame&&replay)replay.hidden=!isFold(frame.getAttribute('data-device'));` +
     `function copyShare(url){if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(url).then(function(){toast('链接已复制，去分享给朋友吧');}).catch(function(){toast('复制失败，请手动复制地址栏链接');});return;}toast('请复制地址栏链接分享');}` +
     `document.addEventListener('click',function(e){var sh=e.target.closest?e.target.closest('[data-share]'):null;if(!sh)return;var url=location.href;var title=document.title;` +
     `if(navigator.share){try{navigator.share({title:title,url:url}).catch(function(err){if(err&&err.name==='AbortError')return;copyShare(url);});return;}catch(x){}}copyShare(url);});` +
@@ -242,6 +239,7 @@ export function AlbumPage(props: {
                     style={`--ar:${defaultDevice.ar || (desktop ? '16 / 10' : '9 / 19.5')}`}
                   >
                     <div class="wall-screen">
+                      <img class="wall-media-blur" src={activeSrc} alt="" aria-hidden="true" draggable="false" />
                       <img
                         class="wall-media"
                         src={activeSrc}
@@ -254,7 +252,7 @@ export function AlbumPage(props: {
                         fetchpriority="high"
                         draggable="false"
                       />
-                      {/* 折叠屏演示：左右两片屏幕沿铰链开合 */}
+                      {/* 折叠屏演示：双折叠两片 / 三折叠三片，沿铰链开合 */}
                       <div class="wall-fold" aria-hidden="true">
                         <span class="wall-fold-half one">
                           <img src={activeSrc} alt="" />
@@ -263,6 +261,17 @@ export function AlbumPage(props: {
                           <img src={activeSrc} alt="" />
                         </span>
                         <span class="wall-fold-crease"></span>
+                      </div>
+                      <div class="wall-tri" aria-hidden="true">
+                        <span class="wall-tri-panel one">
+                          <img src={activeSrc} alt="" />
+                        </span>
+                        <span class="wall-tri-panel two">
+                          <img src={activeSrc} alt="" />
+                        </span>
+                        <span class="wall-tri-panel three">
+                          <img src={activeSrc} alt="" />
+                        </span>
                       </div>
                       {overlay ? (
                         <span class="wm-layer" style={`background-image:${wmBg}`} aria-hidden="true"></span>
@@ -421,27 +430,6 @@ export function AlbumPage(props: {
                   </button>
                 </div>
 
-                {channels.length ? (
-                  <section class="wall-tip" id="wall-tip-panel" data-tip-panel hidden>
-                    <h2 class="wall-tip-title">打赏支持</h2>
-                    <p class="wall-tip-note">喜欢这张壁纸？打赏请站长喝杯奶茶，感谢支持。</p>
-                    <div class="tip-amounts" role="group" aria-label="打赏金额">
-                      {TIP_AMOUNTS.map((f) => (
-                        <button
-                          class={`tip-amount${f === 500 ? ' on' : ''}`}
-                          type="button"
-                          data-tip-amount={f}
-                          aria-pressed={f === 500 ? 'true' : 'false'}
-                        >
-                          ¥{(f / 100).toFixed(0)}
-                        </button>
-                      ))}
-                    </div>
-                    <PayChannels channels={channels} />
-                    <p class="wall-pay-note">支付完成后页面会自动刷新，感谢你的支持。</p>
-                  </section>
-                ) : null}
-
                 {locked ? (
                   <section class="wall-pay" id="wall-pay-panel" data-pay-panel hidden>
                     <h2 class="wall-pay-title">购买《{album.title}》下载权限</h2>
@@ -460,6 +448,22 @@ export function AlbumPage(props: {
               </aside>
             </div>
           )}
+
+          {/* 赞赏码弹层：后台「站点设置 → 打赏」上传后，点打赏直接显示 */}
+          {settings.tip.enabled && settings.tip.qrUrl ? (
+            <div class="modal" id="tip-modal" hidden>
+              <div class="modal-box">
+                <button class="modal-close" type="button" aria-label="关闭" data-close>
+                  ×
+                </button>
+                <p class="modal-title">打赏支持</p>
+                <div class="tip-qr">
+                  <img src={settings.tip.qrUrl} alt="赞赏码" loading="lazy" />
+                </div>
+                <p class="modal-sub">{settings.tip.note || '感谢你的支持！'}</p>
+              </div>
+            </div>
+          ) : null}
 
           {props.totalPages > 1 ? (
             <nav class="page-nav">

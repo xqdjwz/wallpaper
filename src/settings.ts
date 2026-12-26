@@ -32,6 +32,11 @@ export interface SiteSettings {
     refererCheck: boolean;
   };
   lazy: boolean;
+  tip: {
+    enabled: boolean;
+    qrUrl: string;
+    note: string;
+  };
   paging: {
     photoPageSize: number;
     albumPageSize: number;
@@ -109,6 +114,11 @@ export const DEFAULT_SETTINGS: SiteSettings = {
     refererCheck: false,
   },
   lazy: true,
+  tip: {
+    enabled: false,
+    qrUrl: '',
+    note: '感谢你的支持！',
+  },
   paging: {
     photoPageSize: 0,
     albumPageSize: 0,

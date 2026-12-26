@@ -938,6 +938,19 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
   /* --------------------------------- 设置 --------------------------------- */
   app.get('/api/admin/settings', async (c) => c.json(await getSettings(c.env)));
 
+  /* 上传赞赏码图片：存 R2 的 site/tip-qr，前台 /s/tip-qr 输出 */
+  app.post('/api/admin/tip-qr', async (c) => {
+    const mime = (c.req.header('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!mime.startsWith('image/')) return c.json({ error: '请上传图片' }, 400);
+    const bytes = await c.req.arrayBuffer();
+    if (!bytes.byteLength) return c.json({ error: '文件为空' }, 400);
+    if (bytes.byteLength > 5 * 1024 * 1024) return c.json({ error: '图片不能超过 5MB' }, 400);
+    await c.env.BUCKET.put('site/tip-qr', bytes, {
+      httpMetadata: { contentType: mime },
+    });
+    return c.json({ ok: true, url: `/s/tip-qr?v=${Date.now()}` });
+  });
+
   app.post('/api/admin/settings', async (c) => {
     const patch = await c.req.json().catch(() => ({}));
     const next = await saveSettings(c.env, patch as Partial<SiteSettings>);
