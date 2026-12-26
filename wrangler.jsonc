@@ -31,8 +31,8 @@
 
   "observability": {
     "enabled": true
-  }
+  },
 
-  // 自定义域名（可选）：把 xxx.com 改成你的域名后取消注释
-  // "routes": [{ "pattern": "wallpapers.example.com", "custom_domain": true }]
+  // 自定义域名
+  "routes": [{ "pattern": "tu.xqdj.qzz.io", "custom_domain": true }]
 }
