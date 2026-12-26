@@ -272,12 +272,13 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
     );
   });
 
-  /* 下载计数：点下载按钮时上报 */
+  /* 下载计数：点下载按钮时上报，返回最新下载量 */
   app.post('/api/d/:id', async (c) => {
     const id = Number(c.req.param('id'));
     if (!Number.isFinite(id)) return c.json({ ok: false }, 400);
     await c.env.DB.prepare('UPDATE photos SET downloads = downloads + 1 WHERE id = ?').bind(id).run();
-    return c.json({ ok: true });
+    const row = await c.env.DB.prepare('SELECT downloads FROM photos WHERE id = ?').bind(id).first<{ downloads: number }>();
+    return c.json({ ok: true, downloads: row?.downloads ?? 0 });
   });
 
   /* 收藏 / 取消收藏：按浏览器令牌去重，返回最新收藏数 */

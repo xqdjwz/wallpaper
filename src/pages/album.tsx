@@ -134,12 +134,18 @@ export function AlbumPage(props: {
     `var id=root.getAttribute('data-shot');` +
     `function toast(m){var el=document.querySelector('.toast');if(!el){el=document.createElement('div');el.className='toast';document.body.appendChild(el);}el.textContent=m;el.className='toast on';clearTimeout(el._t);el._t=setTimeout(function(){el.className='toast';},2000);}` +
     `document.addEventListener('click',function(e){` +
-    `var dl=e.target.closest?e.target.closest('[data-dl]'):null;if(dl){try{fetch('/api/d/'+id,{method:'POST',keepalive:true});}catch(x){}return;}` +
+    `function fmt(n){return String(n||0).replace(/\\B(?=(\\d{3})+(?!\\d))/g,',');}` +
+    `var dl=e.target.closest?e.target.closest('[data-dl]'):null;if(dl){` +
+    `try{fetch('/api/d/'+id,{method:'POST',keepalive:true}).then(function(r){return r.json();}).then(function(d){` +
+    `var t=document.querySelector('[data-dl-count]');if(t&&d&&typeof d.downloads==='number')t.textContent=fmt(d.downloads);}).catch(function(){});}catch(x){}
+` +
+    `return;}` +
     `var fv=e.target.closest?e.target.closest('[data-fav]'):null;if(!fv)return;e.preventDefault();` +
     `fetch('/api/fav/'+id,{method:'POST',credentials:'same-origin'}).then(function(r){return r.json();}).then(function(d){` +
     `if(!d||d.error){toast('收藏失败');return;}` +
     `fv.classList.toggle('on',!!d.faved);` +
-    `var c=fv.querySelector('[data-fav-count]');if(c)c.textContent=d.favs;` +
+    `var c=fv.querySelector('[data-fav-count]');if(c)c.textContent=d.favs>0?d.favs:'';` +
+    `var tot=document.querySelector('[data-fav-total]');if(tot)tot.textContent=fmt(d.favs);` +
     `toast(d.faved?'已收藏':'已取消收藏');}).catch(function(){toast('收藏失败');});` +
     `});` +
     `})();</script>`;
@@ -307,7 +313,7 @@ export function AlbumPage(props: {
                         </svg>
                         下载量
                       </dt>
-                      <dd>{fmtCount(active.downloads ?? 0)}</dd>
+                      <dd data-dl-count>{fmtCount(active.downloads ?? 0)}</dd>
                     </div>
                     <div class="wall-fact">
                       <dt>
@@ -316,7 +322,7 @@ export function AlbumPage(props: {
                         </svg>
                         收藏量
                       </dt>
-                      <dd>{fmtCount(active.favs ?? 0)}</dd>
+                      <dd data-fav-total>{fmtCount(active.favs ?? 0)}</dd>
                     </div>
                   </dl>
 
@@ -365,14 +371,14 @@ export function AlbumPage(props: {
                       {(active.favs ?? 0) > 0 ? active.favs : ''}
                     </span>
                   </button>
-                  <a class="wall-act wall-act-icon" href="#wall-more" aria-label="更多" title="更多">
+                  <a class="wall-act wall-act-icon" href={photos.length > 1 ? '#wall-more' : `/${dir === 'desktop' ? 'desktop' : ''}`} aria-label="更多" title="更多">
                     <svg viewBox="0 0 24 24" width="19" height="19" aria-hidden="true">
                       <path d="M20 12c0 4.4-3.6 8-8 8-1.4 0-2.7-.4-3.9-1L4 20l1-4.1A8 8 0 1120 12z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
                       <path d="M8.6 12h.01M12 12h.01M15.4 12h.01" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
                     </svg>
                     <span class="wall-act-count">{photos.length}</span>
                   </a>
-                  <a class="wall-act wall-act-pill" href="#wall-more">
+                  <a class="wall-act wall-act-pill" href={photos.length > 1 ? '#wall-more' : `/${dir === 'desktop' ? 'desktop' : ''}`}>
                     <span>相关推荐</span>
                   </a>
                 </div>
