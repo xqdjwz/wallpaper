@@ -48,8 +48,6 @@ export interface SiteSettings {
   pay: {
     enabled: boolean;
     currency: string;
-    freeCount: number;
-    videoFreeSeconds: number;
     alipay: {
       enabled: boolean;
       appId: string;
@@ -127,8 +125,6 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   pay: {
     enabled: true,
     currency: 'CNY',
-    freeCount: 3,
-    videoFreeSeconds: 60,
     alipay: {
       enabled: false,
       appId: '',

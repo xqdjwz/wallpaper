@@ -3,7 +3,7 @@ import type { SiteSettings } from './settings';
 import { deleteObjects, extFromMime } from './r2';
 import { tgDelete, tgFileExists } from './telegram';
 
-export function makeKey(albumId: number, hash: string, mime: string, variant: 'o' | 'd' | 'p') {
+export function makeKey(albumId: number, hash: string, mime: string, variant: 'o' | 'd') {
   const d = new Date();
   const ym = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
   return `photos/${albumId}/${ym}/${hash.slice(0, 16)}_${variant}.${extFromMime(mime)}`;

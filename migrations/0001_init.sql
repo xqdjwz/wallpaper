@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS albums (
   title          TEXT NOT NULL,
   description    TEXT NOT NULL DEFAULT '',
   cover_photo_id INTEGER,
-  kind           TEXT NOT NULL DEFAULT 'image',  -- image | video | mixed
+  kind           TEXT NOT NULL DEFAULT 'image',
   category       TEXT NOT NULL DEFAULT 'mobile', -- mobile 手机壁纸 | desktop 电脑壁纸
   tags           TEXT NOT NULL DEFAULT '',       -- 类目标签，逗号分隔
   price          INTEGER NOT NULL DEFAULT 0,      -- 单位：分，0 = 免费
@@ -43,11 +43,8 @@ CREATE TABLE IF NOT EXISTS photos (
   size        INTEGER NOT NULL DEFAULT 0,
   orig_key    TEXT,                               -- R2 原图 key
   disp_key    TEXT,                               -- R2 展示图 key（压缩 / 水印后）
-  poster_key  TEXT NOT NULL DEFAULT '',           -- 视频封面帧
   mime        TEXT NOT NULL DEFAULT 'image/jpeg',
   title       TEXT NOT NULL DEFAULT '',           -- 自定义名称
-  media       TEXT NOT NULL DEFAULT 'image',      -- image | video
-  duration    INTEGER NOT NULL DEFAULT 0,         -- 视频时长（秒）
   orientation TEXT NOT NULL DEFAULT '',           -- mobile 竖屏手机壁纸 | desktop 横屏电脑壁纸
   tags        TEXT NOT NULL DEFAULT '',           -- 标签，逗号分隔，用于搜索
   source      TEXT NOT NULL DEFAULT 'upload',     -- upload | link | telegram | scrape
@@ -65,7 +62,6 @@ CREATE TABLE IF NOT EXISTS photos (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_photos_hash ON photos(hash) WHERE hash IS NOT NULL AND hash <> '';
 CREATE INDEX IF NOT EXISTS idx_photos_album ON photos(album_id, sort, id);
-CREATE INDEX IF NOT EXISTS idx_photos_media ON photos(album_id, media);
 CREATE INDEX IF NOT EXISTS idx_photos_seq ON photos(album_id, seq);
 CREATE INDEX IF NOT EXISTS idx_photos_tg ON photos(tg_msg);
 

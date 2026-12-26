@@ -32,13 +32,10 @@ export interface Photo {
   size: number;
   orig_key: string | null;
   disp_key: string | null;
-  poster_key: string;
   title: string;
   mime: string;
-  media: string;
   orientation: string;
   tags: string;
-  duration: number;
   source: string;
   ext_url: string | null;
   tg_chat: string | null;

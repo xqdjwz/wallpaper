@@ -1,6 +1,7 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "wallpaper",
+  "account_id": "bef371911c1697dd073ef460746402c9",
   "main": "src/index.tsx",
   "compatibility_date": "2025-09-01",
   "compatibility_flags": ["nodejs_compat"],

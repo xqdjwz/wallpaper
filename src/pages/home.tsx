@@ -1,12 +1,10 @@
 import type { Album, Photo } from '../types';
 import type { SiteSettings } from '../settings';
 import { Shell } from './layout';
-import { fmtViews, imgPath, money, orientationOf, photoName, posterPath } from '../view';
+import { imgPath, orientationOf, photoName, splitTags } from '../view';
 
 export interface CatAlbum extends Album {
   cover_id: number | null;
-  cover_media?: string | null;
-  cover_created_at?: number | null;
   total_views: number;
   photo_count: number;
 }
@@ -19,13 +17,17 @@ export interface WallCard extends Photo {
   album_category?: string;
 }
 
+export interface CategorySet extends CatAlbum {
+  walls: WallCard[];
+}
+
 /** 卡片方向：壁纸自己的方向优先，其次看所属类目 */
 function cardDir(p: WallCard): 'mobile' | 'desktop' {
   if (p.orientation === 'mobile' || p.orientation === 'desktop') return p.orientation;
   return orientationOf({ orientation: p.orientation, category: p.album_category });
 }
 
-/** 壁纸卡片（首页类目网格与搜索结果共用）：原比例完整显示，不裁切不留黑边 */
+/** 壁纸卡片：始终完整显示原比例图片 */
 function WallCards(props: { walls: WallCard[]; lazy: boolean }) {
   const { walls, lazy } = props;
   return (
@@ -45,36 +47,18 @@ function WallCards(props: { walls: WallCard[]; lazy: boolean }) {
             href={href}
             title={`${p.title || name}${p.w && p.h ? ` · ${p.w}×${p.h}` : ''}${tags ? ' · ' + tags : ''}`}
           >
-            {p.media === 'video' ? (
-              <>
-                <img
-                  src={posterPath(p)}
-                  alt={name}
-                  width={p.w || undefined}
-                  height={p.h || undefined}
-                  loading={lazy && i > 5 ? 'lazy' : 'eager'}
-                  decoding="async"
-                  draggable="false"
-                />
-                <span class="wall-live">动态</span>
-              </>
-            ) : (
-              <img
-                src={imgPath(p)}
-                alt={name}
-                width={p.w || undefined}
-                height={p.h || undefined}
-                loading={lazy && i > 5 ? 'lazy' : 'eager'}
-                decoding="async"
-                draggable="false"
-              />
-            )}
+            <img
+              src={imgPath(p)}
+              alt={name}
+              width={p.w || undefined}
+              height={p.h || undefined}
+              loading={lazy && i > 5 ? 'lazy' : 'eager'}
+              decoding="async"
+              draggable="false"
+            />
             <span class="wall-info">
               <span class="wall-name">{name}</span>
-              <span class="wall-meta">
-                {p.w && p.h ? `${p.w}×${p.h}` : ''}
-                {p.media === 'video' ? ' · 动态' : ''}
-              </span>
+              <span class="wall-meta">{p.w && p.h ? `${p.w}×${p.h}` : ''}</span>
             </span>
           </a>
         );
@@ -114,16 +98,14 @@ function SearchBox(props: { q: string; placeholder: string }) {
 export function HomePage(props: {
   settings: SiteSettings;
   cat: 'mobile' | 'desktop';
-  album: CatAlbum | null;
-  walls: WallCard[];
+  sets: CategorySet[];
   q: string;
   page: number;
   totalPages: number;
   total: number;
 }) {
-  const { settings, cat, album, walls, q, page, totalPages, total } = props;
+  const { settings, cat, sets, q, page, totalPages, total } = props;
   const catText = cat === 'desktop' ? '电脑壁纸' : '手机壁纸';
-  const catSub = cat === 'desktop' ? '横屏高清 · 4K / 2K 大图' : '竖屏全屏 · 高清适配';
 
   const pageHref = (p: number) => {
     const sp = new URLSearchParams();
@@ -139,36 +121,14 @@ export function HomePage(props: {
       settings={settings}
       meta={{
         title: catText,
-        description: `${settings.siteName} · ${catSub}`,
+        description: `${settings.siteName} · ${catText}`,
         bodyClass: `page-home page-cat-${cat}`,
         cat,
       }}
     >
       <main class="home cat-home">
         <section class="cat-hero">
-          <div class="cat-hero-text">
-            <p class="cat-kicker">{catSub}</p>
-            <h1 class="cat-hero-title">{album?.title || catText}</h1>
-            <p class="cat-hero-meta">
-              {album ? (
-                <>
-                  {album.photo_count} 张
-                  <span class="dot">·</span>
-                  {fmtViews(album.total_views)} 浏览
-                  <span class="dot">·</span>
-                  {album.price > 0 ? (
-                    <span class="cat-price">{money(album.price)} 解锁全部</span>
-                  ) : (
-                    <span class="cat-price free">免费下载</span>
-                  )}
-                </>
-              ) : (
-                catSub
-              )}
-            </p>
-            {album?.description ? <p class="cat-hero-desc">{album.description}</p> : null}
-          </div>
-
+          <h1 class="cat-hero-title">{catText}</h1>
           <SearchBox q={q} placeholder={`搜索${catText}的名称、标题、标签…`} />
         </section>
 
@@ -181,28 +141,45 @@ export function HomePage(props: {
           </p>
         ) : null}
 
-        {walls.length === 0 ? (
+        {sets.length === 0 ? (
           <div class="empty">
             {q ? (
               <p>没有找到「{q}」相关的{catText}，换个词试试。</p>
-            ) : album && album.photo_count > 0 ? (
-              <>
-                <p>
-                  共 {album.photo_count} 张{catText}，付费解锁后查看全部。
-                </p>
-                <a class="btn" href={`/a/${encodeURIComponent(album.slug)}`}>
-                  去解锁
-                </a>
-              </>
             ) : (
               <p>
-                还没有{catText}，去 <a href="/admin">后台</a> 上传一些吧。
+                还没有{catText}套集，去 <a href="/admin">后台</a> 创建一个吧。
               </p>
             )}
           </div>
         ) : (
-          <div class={`wall-grid wall-${cat}`}>
-            <WallCards walls={walls} lazy={settings.lazy} />
+          <div class="wall-sets">
+            {sets.map((set) => {
+              const href = `/a/${encodeURIComponent(set.slug)}`;
+              const tags = splitTags(set.tags);
+              return (
+                <section class="wall-set">
+                  <header class="wall-set-head">
+                    <div class="wall-set-copy">
+                      <h2 class="wall-set-title">{set.title}</h2>
+                      {tags.length ? (
+                        <div class="wall-set-tags">
+                          {tags.map((tag) => (
+                            <a class="wall-tag tag" href={`/search?q=${encodeURIComponent(tag)}`}>
+                              #{tag}
+                            </a>
+                          ))}
+                        </div>
+                      ) : null}
+                      {set.description ? <p class="wall-set-desc">{set.description}</p> : null}
+                    </div>
+                    <a class="wall-set-link" href={href}>查看套集</a>
+                  </header>
+                  <div class={`wall-grid wall-${cat}`}>
+                    <WallCards walls={set.walls} lazy={settings.lazy} />
+                  </div>
+                </section>
+              );
+            })}
           </div>
         )}
 

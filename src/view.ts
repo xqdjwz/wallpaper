@@ -1,11 +1,6 @@
 import type { Album, Photo } from './types';
 import type { SiteSettings } from './settings';
 
-/** 动态壁纸封面帧：/p/:id/:token */
-export function posterPath(p: Pick<Photo, 'id' | 'created_at'>): string {
-  return `/p/${p.id}/${p.created_at}`;
-}
-
 export function imgPath(p: Pick<Photo, 'id' | 'disp_key' | 'orig_key' | 'created_at'>): string {
   const k = p.disp_key || p.orig_key || '';
   const token = k ? k.replace(/[^a-zA-Z0-9]/g, '').slice(-12) : String(p.created_at);
@@ -19,14 +14,8 @@ export function downloadPath(p: Pick<Photo, 'id' | 'disp_key' | 'orig_key' | 'cr
   return `/w/${p.id}/${token}`;
 }
 
-export function coverPath(
-  albumId: number,
-  coverPhotoId: number | null | undefined,
-  coverMedia?: string | null,
-  createdAt?: number | null,
-): string | null {
+export function coverPath(albumId: number, coverPhotoId: number | null | undefined): string | null {
   if (!coverPhotoId) return null;
-  if (coverMedia === 'video') return createdAt ? `/p/${coverPhotoId}/${createdAt}` : `/p/${coverPhotoId}`;
   return `/i/${coverPhotoId}/c${albumId}`;
 }
 

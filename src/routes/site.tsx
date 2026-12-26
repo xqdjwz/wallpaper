@@ -2,8 +2,8 @@ import type { Hono } from 'hono';
 import type { Album, Env, Photo } from '../types';
 import { getSettings, type SiteSettings } from '../settings';
 import { getBuyerToken } from '../auth';
-import { HomePage, SearchPage, type CatAlbum, type WallCard } from '../pages/home';
-import { AlbumPage, PaywallPage } from '../pages/album';
+import { HomePage, SearchPage, type CatAlbum, type CategorySet, type WallCard } from '../pages/home';
+import { AlbumPage } from '../pages/album';
 import { AboutPage } from '../pages/about';
 import { alipayEnabled } from '../pay/alipay';
 import { EPAY_TYPES, epayEnabled, epayTypes } from '../pay/epay';
@@ -50,8 +50,6 @@ export async function albumCovers(
 ): Promise<
   (Album & {
     cover_id: number | null;
-    cover_media: string | null;
-    cover_created_at: number | null;
     total_views: number;
     photo_count: number;
   })[]
@@ -60,15 +58,10 @@ export async function albumCovers(
   const args = keyword ? [`%${keyword}%`, `%${keyword}%`, `%${keyword}%`] : [];
   const { results } = await env.DB.prepare(
     `SELECT a.*,
-       cover.id AS cover_id,
-       cover.media AS cover_media,
-       cover.created_at AS cover_created_at,
+       (SELECT p.id FROM photos p WHERE p.album_id = a.id AND p.visible = 1 AND p.mime LIKE 'image/%' ORDER BY p.sort, p.id LIMIT 1) AS cover_id,
        a.views AS total_views,
-       (SELECT COUNT(*) FROM photos p WHERE p.album_id = a.id) AS photo_count
+       (SELECT COUNT(*) FROM photos p WHERE p.album_id = a.id AND p.visible = 1 AND p.mime LIKE 'image/%') AS photo_count
      FROM albums a
-     LEFT JOIN photos cover ON cover.id = COALESCE(a.cover_photo_id,
-       (SELECT p.id FROM photos p WHERE p.album_id = a.id AND p.visible = 1 ORDER BY p.sort, p.id LIMIT 1)
-     )
      WHERE a.visible = 1 ${where}
      ORDER BY a.sort, a.id DESC`,
   )
@@ -76,8 +69,6 @@ export async function albumCovers(
     .all<
       Album & {
         cover_id: number | null;
-        cover_media: string | null;
-        cover_created_at: number | null;
         total_views: number;
         photo_count: number;
       }
@@ -113,52 +104,50 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
     return { sql, args };
   }
 
-  /** 某个类目下全部可见壁纸（首页网格用），按 album.category 匹配；付费未解锁只给免费试看张数 */
+  /** 分类页按套集分组显示图片，手机 / 电脑下可独立维护多个壁纸套集 */
   async function categoryWalls(
     env: Env,
     cat: 'mobile' | 'desktop',
     q: string,
     page: number,
     pageSize: number,
-    freeCount: number,
-  ): Promise<{ album: CatAlbum | null; walls: WallCard[]; total: number }> {
-    const album = await env.DB.prepare(
+  ): Promise<{ sets: CategorySet[]; total: number }> {
+    const { results: albumRows } = await env.DB.prepare(
       `SELECT a.*,
-         (SELECT p.id FROM photos p WHERE p.album_id = a.id AND p.visible = 1 ORDER BY p.sort, p.id LIMIT 1) AS cover_id,
-         (SELECT p.media FROM photos p WHERE p.album_id = a.id AND p.visible = 1 ORDER BY p.sort, p.id LIMIT 1) AS cover_media,
-         (SELECT p.created_at FROM photos p WHERE p.album_id = a.id AND p.visible = 1 ORDER BY p.sort, p.id LIMIT 1) AS cover_created_at,
+         (SELECT p.id FROM photos p WHERE p.album_id = a.id AND p.visible = 1 AND p.mime LIKE 'image/%' ORDER BY p.sort, p.id LIMIT 1) AS cover_id,
          a.views AS total_views,
-         (SELECT COUNT(*) FROM photos p WHERE p.album_id = a.id AND p.visible = 1) AS photo_count
+         (SELECT COUNT(*) FROM photos p WHERE p.album_id = a.id AND p.visible = 1 AND p.mime LIKE 'image/%') AS photo_count
        FROM albums a
        WHERE a.visible = 1 AND a.category = ?
-       ORDER BY a.sort, a.id LIMIT 1`,
+       ORDER BY a.sort, a.id DESC`,
     )
       .bind(cat)
-      .first<CatAlbum>();
-    if (!album) return { album: null, walls: [], total: 0 };
-
-    const locked = album.price > 0; // 首页只展示预览，解锁状态由详情页判断
+      .all<CatAlbum>();
     const terms = q.split(' ').filter(Boolean).slice(0, 8);
     const clause = searchClause(terms);
-
+    const where = `p.visible = 1 AND p.mime LIKE 'image/%' AND a.visible = 1 AND a.category = ? ${clause.sql}`;
+    const args = [cat, ...clause.args];
     const totalRow = await env.DB.prepare(
-      `SELECT COUNT(*) AS n FROM photos p JOIN albums a ON a.id = p.album_id
-       WHERE p.album_id = ? AND p.visible = 1 ${clause.sql}`,
+      `SELECT COUNT(*) AS n FROM photos p JOIN albums a ON a.id = p.album_id WHERE ${where}`,
     )
-      .bind(album.id, ...clause.args)
+      .bind(...args)
       .first<{ n: number }>();
     const total = totalRow?.n ?? 0;
-    const limit = locked ? Math.min(total, Math.max(0, freeCount)) : pageSize;
-    const offset = locked ? 0 : (page - 1) * pageSize;
-    const { results } = await env.DB.prepare(
+    const offset = pageSize > 0 ? (page - 1) * pageSize : 0;
+    const { results: walls } = await env.DB.prepare(
       `SELECT p.*, a.slug AS album_slug, a.title AS album_title, a.price AS album_price, a.category AS album_category
        FROM photos p JOIN albums a ON a.id = p.album_id
-       WHERE p.album_id = ? AND p.visible = 1 ${clause.sql}
-       ORDER BY p.sort, p.id LIMIT ? OFFSET ?`,
+       WHERE ${where}
+       ORDER BY a.sort, a.id DESC, p.sort, p.id LIMIT ? OFFSET ?`,
     )
-      .bind(album.id, ...clause.args, limit, offset)
+      .bind(...args, pageSize > 0 ? pageSize : -1, offset)
       .all<WallCard>();
-    return { album, walls: results ?? [], total };
+
+    const grouped = new Map<number, CategorySet>();
+    for (const album of albumRows ?? []) grouped.set(album.id, { ...album, walls: [] });
+    for (const wall of walls ?? []) grouped.get(wall.album_id)?.walls.push(wall);
+    const sets = [...grouped.values()].filter((set) => set.walls.length > 0);
+    return { sets, total };
   }
 
   async function renderCategory(c: any, cat: 'mobile' | 'desktop') {
@@ -166,8 +155,7 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
     const q = cleanQuery(c.req.query('q'));
     const page = Math.max(1, Number(c.req.query('page') || 1) || 1);
     const size = settings.paging.photoPageSize > 0 ? settings.paging.photoPageSize : 24;
-    const freeCount = Math.max(0, settings.pay.freeCount || 0);
-    const { album, walls, total } = await categoryWalls(c.env, cat, q, page, size, freeCount);
+    const { sets, total } = await categoryWalls(c.env, cat, q, page, size);
     const totalPages = Math.max(1, Math.ceil(total / size));
     const current = Math.min(page, totalPages);
     return c.html(
@@ -175,8 +163,7 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
         HomePage({
           settings,
           cat,
-          album,
-          walls,
+          sets,
           q,
           page: current,
           totalPages,
@@ -201,26 +188,20 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
     let total = 0;
     if (terms.length) {
       const clause = searchClause(terms);
-      const buyer = getBuyerToken(c) || '';
-      const freeCount = Math.max(0, settings.pay.freeCount || 0);
-      const paidGate = `AND (a.price = 0
-         OR EXISTS(SELECT 1 FROM orders o WHERE o.album_id = a.id AND o.buyer = ? AND o.status = 'paid')
-         OR (SELECT COUNT(*) FROM photos p2 WHERE p2.album_id = a.id AND p2.visible = 1
-              AND (p2.sort < p.sort OR (p2.sort = p.sort AND p2.id <= p.id))) <= ?)`;
       const countRow = await c.env.DB.prepare(
         `SELECT COUNT(*) AS n FROM photos p JOIN albums a ON a.id = p.album_id
-         WHERE p.visible = 1 AND a.visible = 1 ${clause.sql} ${paidGate}`,
+         WHERE p.visible = 1 AND p.mime LIKE 'image/%' AND a.visible = 1 ${clause.sql}`,
       )
-        .bind(...clause.args, buyer, freeCount)
+        .bind(...clause.args)
         .first<{ n: number }>();
       total = countRow?.n ?? 0;
       const { results } = await c.env.DB.prepare(
         `SELECT p.*, a.slug AS album_slug, a.title AS album_title, a.price AS album_price, a.category AS album_category
          FROM photos p JOIN albums a ON a.id = p.album_id
-         WHERE p.visible = 1 AND a.visible = 1 ${clause.sql} ${paidGate}
+         WHERE p.visible = 1 AND p.mime LIKE 'image/%' AND a.visible = 1 ${clause.sql}
          ORDER BY p.views DESC, p.id DESC LIMIT 60`,
       )
-        .bind(...clause.args, buyer, freeCount)
+        .bind(...clause.args)
         .all<WallCard>();
       walls = results ?? [];
     }
@@ -241,48 +222,20 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
     if (!album) return c.notFound();
 
     const { results: allPhotos } = await c.env.DB.prepare(
-      'SELECT * FROM photos WHERE album_id = ? AND visible = 1 ORDER BY sort, id',
+      `SELECT * FROM photos WHERE album_id = ? AND visible = 1 AND mime LIKE 'image/%' ORDER BY sort, id`,
     )
       .bind(album.id)
       .all<Photo>();
     const all = allPhotos ?? [];
     const totalPhotos = all.length;
-
-    let locked = false;
-    let accessible = all;
-
-    if (album.price > 0) {
-      const unlocked = await albumUnlocked(c.env, album.id, getBuyerToken(c));
-      if (!unlocked) {
-        const freeCount = Math.max(0, settings.pay.freeCount || 0);
-        if (freeCount <= 0) {
-          return c.html(
-            doc(
-              PaywallPage({
-                settings,
-                album,
-                coverId: album.cover_photo_id ?? all[0]?.id ?? null,
-                coverMedia: 'image',
-                coverCreatedAt: all[0]?.created_at ?? null,
-                channels: payChannels(settings),
-                totalPhotos,
-              }),
-            ),
-            200,
-            { 'cache-control': 'no-store' },
-          );
-        }
-        locked = true;
-        accessible = all.slice(0, freeCount);
-      }
-    }
+    const unlocked = album.price <= 0 || (await albumUnlocked(c.env, album.id, getBuyerToken(c)));
+    const locked = album.price > 0 && !unlocked;
+    const accessible = all;
 
     // 当前壁纸：?w=id，没带就取第一张
     const wantId = Number(c.req.query('w') || 0) || 0;
     const activeIdx = Math.max(0, accessible.findIndex((p) => p.id === wantId));
     const active = accessible[activeIdx] ?? null;
-    const prevWall = activeIdx > 0 ? accessible[activeIdx - 1] : null;
-    const nextWall = activeIdx >= 0 && activeIdx < accessible.length - 1 ? accessible[activeIdx + 1] : null;
 
     // 浏览量：打开某张壁纸的详情就 +1
     if (active) {
@@ -291,7 +244,7 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
     }
 
     // 分页：如果 ?w= 指向的壁纸不在当前页，就自动切到它所在的页
-    const pageSize = locked ? 0 : settings.paging.photoPageSize || 0;
+    const pageSize = settings.paging.photoPageSize || 0;
     let photos = accessible;
     let currentPage = 1;
     let totalPages = 1;
@@ -308,8 +261,6 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
           settings,
           album,
           photos,
-          prevWall,
-          nextWall,
           totalPhotos,
           page: currentPage,
           totalPages,
@@ -353,24 +304,14 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
     const env: Env = c.env;
     const settings = await getSettings(env);
     const p = await env.DB.prepare('SELECT * FROM photos WHERE id = ?').bind(id).first<Photo>();
-    if (!p || !p.visible) return c.notFound();
+    if (!p || !p.visible || !String(p.mime || '').startsWith('image/')) return c.notFound();
 
-    // 付费类目：未解锁时只放行前 freeCount 张试看，其余壁纸即使是直链也不给（封面 c* 除外）
-    const isCoverToken = !!token && token.charAt(0) === 'c';
+    // 付费套集可浏览全部图片，未解锁时所有下载请求都必须先完成支付。
     const album = await env.DB.prepare('SELECT id, price FROM albums WHERE id = ?')
       .bind(p.album_id)
       .first<{ id: number; price: number }>();
-    if (album && album.price > 0 && !isCoverToken) {
-      const unlocked = await albumUnlocked(env, album.id, getBuyerToken(c));
-      if (!unlocked) {
-        const freeCount = Math.max(0, settings.pay.freeCount || 0);
-        const rank = await env.DB.prepare(
-          'SELECT COUNT(*) AS n FROM photos WHERE album_id = ? AND visible = 1 AND (sort < ? OR (sort = ? AND id <= ?))',
-        )
-          .bind(p.album_id, p.sort, p.sort, p.id)
-          .first<{ n: number }>();
-        if ((rank?.n ?? 0) > freeCount) return c.notFound();
-      }
+    if (download && album && album.price > 0 && !(await albumUnlocked(env, album.id, getBuyerToken(c)))) {
+      return c.text('payment required', 402);
     }
 
     const referer = c.req.header('referer');
@@ -409,6 +350,7 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
         });
       }
       const mime = res.headers.get('content-type') || 'image/jpeg';
+      if (!mime.toLowerCase().startsWith('image/')) return c.notFound();
       return new Response(res.body, { headers: outHeaders(mime) });
     }
 
@@ -423,10 +365,10 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
         });
       }
       const responseMime = /^application\/octet-stream(?:;|$)/i.test(dl.mime) ? p.mime : dl.mime;
+      if (!String(responseMime || '').toLowerCase().startsWith('image/')) return c.notFound();
       return new Response(dl.bytes, { headers: outHeaders(responseMime || p.mime || 'image/jpeg') });
     }
 
-    // 视频 / 动态壁纸需要 Range 才能拖动进度与在 iOS 上播放
     const range = c.req.header('range');
     const obj = await env.BUCKET.get(key, range ? { range: c.req.raw.headers } : undefined);
     if (!obj) return c.notFound();
@@ -434,6 +376,7 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
     const mime = /^application\/octet-stream(?:;|$)/i.test(objMime)
       ? p.mime || mimeFromKey(key)
       : objMime || p.mime || mimeFromKey(key);
+    if (!mime.toLowerCase().startsWith('image/')) return c.notFound();
     const headers = outHeaders(mime, obj.httpEtag);
     const r = obj as R2ObjectBody & { range?: { offset?: number; length?: number } };
     if (r.range && typeof r.range.offset === 'number') {
@@ -449,31 +392,6 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
     return new Response(obj.body, { headers });
   }
 
-  /* 动态壁纸封面帧：/p/:id/:token */
-  app.get('/p/:id/:token?', async (c) => {
-    const id = Number(c.req.param('id'));
-    if (!Number.isFinite(id)) return c.notFound();
-    const p = await c.env.DB.prepare('SELECT poster_key, media FROM photos WHERE id = ?')
-      .bind(id)
-      .first<{ poster_key: string | null; media: string }>();
-    if (!p || p.media !== 'video') return c.notFound();
-    const headers = new Headers({
-      'cache-control': 'public, max-age=31536000, immutable',
-      'x-content-type-options': 'nosniff',
-    });
-    const obj = p.poster_key ? await c.env.BUCKET.get(p.poster_key) : null;
-    if (!obj) {
-      headers.set('content-type', 'image/svg+xml; charset=utf-8');
-      return new Response(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="640" height="360" fill="#101218"/><circle cx="320" cy="180" r="42" fill="#6ea8ff"/><path d="M308 157v46l40-23z" fill="#08090c"/></svg>',
-        { headers },
-      );
-    }
-    obj.writeHttpMetadata(headers);
-    headers.set('content-type', 'image/jpeg');
-    return new Response(obj.body, { headers });
-  });
-
   /* 页面里显示的壁纸：/i/:id/:token */
   app.get('/i/:id/:token?', (c) => serveImage(c, Number(c.req.param('id')), c.req.param('token'), false));
 
@@ -485,7 +403,7 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
     const id = Number(c.req.param('id'));
     if (!Number.isFinite(id)) return c.json({ error: 'bad id' }, 400);
     const p = await c.env.DB.prepare('SELECT * FROM photos WHERE id = ?').bind(id).first<Photo>();
-    if (!p) return c.notFound();
+    if (!p || !String(p.mime || '').startsWith('image/')) return c.notFound();
     if (p.w && p.h) return c.json({ w: p.w, h: p.h, orientation: p.orientation || guessOrientation(p.w, p.h) });
     let bytes: ArrayBuffer | null = null;
     if (p.disp_key || p.orig_key) {

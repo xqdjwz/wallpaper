@@ -18,7 +18,6 @@ import { newTradeNo, nowSec, randomHex, sha256Hex, slugify } from '../util';
 import { normalizeTags } from '../view';
 
 const MAX_UPLOAD = 25 * 1024 * 1024;
-const MAX_VIDEO = 100 * 1024 * 1024;
 const TG_DOWNLOAD_LIMIT = 20 * 1024 * 1024;
 
 function hammingHex(a: string, b: string): number {
@@ -49,23 +48,6 @@ function num(v: unknown, def = 0): number {
   return Number.isFinite(n) ? n : def;
 }
 
-function videoMimeFromUrl(raw: string): string {
-  try {
-    const path = new URL(raw).pathname.toLowerCase();
-    if (path.endsWith('.mp4')) return 'video/mp4';
-    if (path.endsWith('.webm')) return 'video/webm';
-    if (path.endsWith('.mov')) return 'video/quicktime';
-    if (path.endsWith('.m4v')) return 'video/x-m4v';
-  } catch {
-    /* invalid or relative URL */
-  }
-  return '';
-}
-
-function isSupportedVideoMime(mime: string): boolean {
-  return /^video\/(?:mp4|webm|quicktime|x-m4v)(?:;|$)/i.test(mime);
-}
-
 /** 壁纸方向：优先用传入的，其次按宽高判断，最后退到类目 */
 function pickOrientation(raw: unknown, w: number, h: number, fallback: string): string {
   const v = String(raw || '');
@@ -86,7 +68,7 @@ async function buildBackup(env: Env) {
     getSettings(env),
     env.DB.prepare('SELECT * FROM albums ORDER BY id').all(),
     env.DB.prepare(
-      'SELECT id, album_id, hash, sig, w, h, size, mime, media, duration, orientation, tags, downloads, views, source, ext_url, tg_chat, tg_msg, tg_file, sort, seq, visible, created_at FROM photos ORDER BY id',
+      `SELECT id, album_id, hash, sig, w, h, size, mime, orientation, tags, downloads, views, source, ext_url, tg_chat, tg_msg, tg_file, sort, seq, visible, created_at FROM photos WHERE mime LIKE 'image/%' ORDER BY id`,
     ).all(),
     env.DB.prepare('SELECT * FROM orders ORDER BY id').all(),
   ]);
@@ -150,11 +132,9 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
 
   /* ---------------------------------- 概览 --------------------------------- */
   app.get('/api/admin/stats', async (c) => {
-    const [albums, photos, images, videos, views, orders, pending, today] = await Promise.all([
+    const [albums, photos, views, orders, pending, today] = await Promise.all([
       c.env.DB.prepare('SELECT COUNT(*) AS n FROM albums').first<{ n: number }>(),
-      c.env.DB.prepare('SELECT COUNT(*) AS n FROM photos').first<{ n: number }>(),
-      c.env.DB.prepare("SELECT COUNT(*) AS n FROM photos WHERE media = 'image'").first<{ n: number }>(),
-      c.env.DB.prepare("SELECT COUNT(*) AS n FROM photos WHERE media = 'video'").first<{ n: number }>(),
+      c.env.DB.prepare("SELECT COUNT(*) AS n FROM photos WHERE mime LIKE 'image/%'").first<{ n: number }>(),
       c.env.DB.prepare('SELECT COALESCE(SUM(views),0) AS n FROM albums').first<{ n: number }>(),
       c.env.DB.prepare('SELECT COUNT(*) AS n FROM orders').first<{ n: number }>(),
       c.env.DB.prepare("SELECT COUNT(*) AS n FROM orders WHERE status = 'pending'").first<{ n: number }>(),
@@ -165,8 +145,6 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     return c.json({
       albums: albums?.n ?? 0,
       photos: photos?.n ?? 0,
-      images: images?.n ?? 0,
-      videos: videos?.n ?? 0,
       views: views?.n ?? 0,
       orders: orders?.n ?? 0,
       pendingOrders: pending?.n ?? 0,
@@ -178,11 +156,11 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
   app.get('/api/admin/albums', async (c) => {
     const { results } = await c.env.DB.prepare(
       `SELECT a.*,
-        (SELECT COUNT(*) FROM photos p WHERE p.album_id = a.id) AS photo_count,
-        COALESCE(a.cover_photo_id,
-          (SELECT p.id FROM photos p WHERE p.album_id = a.id ORDER BY p.sort, p.id LIMIT 1)) AS cover_id,
-        (SELECT p.media FROM photos p WHERE p.id = COALESCE(a.cover_photo_id,
-          (SELECT candidate.id FROM photos candidate WHERE candidate.album_id = a.id ORDER BY candidate.sort, candidate.id LIMIT 1))) AS cover_media
+        (SELECT COUNT(*) FROM photos p WHERE p.album_id = a.id AND p.mime LIKE 'image/%') AS photo_count,
+        COALESCE(
+          (SELECT p.id FROM photos p WHERE p.id = a.cover_photo_id AND p.mime LIKE 'image/%'),
+          (SELECT p.id FROM photos p WHERE p.album_id = a.id AND p.mime LIKE 'image/%' ORDER BY p.sort, p.id LIMIT 1)
+        ) AS cover_id
        FROM albums a ORDER BY a.sort, a.id DESC`,
     ).all<any>();
     return c.json({ items: results ?? [] });
@@ -203,7 +181,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
         slug,
         title,
         String(body.description || ''),
-        ['image', 'video', 'mixed', 'mobile', 'desktop'].includes(String(body.kind)) ? String(body.kind) : 'image',
+        'image',
         body.category === 'desktop' ? 'desktop' : 'mobile',
         normalizeTags(body.tags),
         body.coverPhotoId ? num(body.coverPhotoId) : null,
@@ -232,9 +210,6 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     if (body.sort !== undefined) push('sort', num(body.sort));
     if (body.visible !== undefined) push('visible', body.visible ? 1 : 0);
     if (body.coverPhotoId !== undefined) push('cover_photo_id', body.coverPhotoId ? num(body.coverPhotoId) : null);
-    if (body.kind !== undefined && ['image', 'video', 'mixed', 'mobile', 'desktop'].includes(String(body.kind))) {
-      push('kind', String(body.kind));
-    }
     if (body.category !== undefined) push('category', body.category === 'desktop' ? 'desktop' : 'mobile');
     if (body.tags !== undefined) push('tags', normalizeTags(body.tags));
     if (!sets.length) return c.json({ error: '没有要更新的字段' }, 400);
@@ -260,7 +235,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     const page = Math.max(1, num(c.req.query('page'), 1));
     const limit = Math.min(100, Math.max(12, num(c.req.query('limit'), 48)));
     const offset = (page - 1) * limit;
-    const where = albumId > 0 ? 'WHERE album_id = ?' : '';
+    const where = albumId > 0 ? "WHERE album_id = ? AND mime LIKE 'image/%'" : "WHERE mime LIKE 'image/%'";
     const args = albumId > 0 ? [albumId] : [];
     const total = await c.env.DB.prepare(`SELECT COUNT(*) AS n FROM photos ${where}`)
       .bind(...args)
@@ -293,23 +268,16 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     const orig = await fileBytes(form.get('original'));
     if (!orig) return c.json({ error: '缺少文件' }, 400);
 
-    const isVideo = /^video\//.test(orig.mime);
-    const mediaKind = isVideo ? 'video' : 'image';
-    const limit = isVideo ? MAX_VIDEO : MAX_UPLOAD;
-    if (orig.size > limit) {
-      return c.json(
-        { error: `${isVideo ? '动态壁纸' : '图片'}不能超过 ${Math.round(limit / 1024 / 1024)}MB` },
-        413,
-      );
+    if (!orig.mime.toLowerCase().startsWith('image/')) {
+      return c.json({ error: '只支持上传图片' }, 415);
+    }
+    if (orig.size > MAX_UPLOAD) {
+      return c.json({ error: `图片不能超过 ${Math.round(MAX_UPLOAD / 1024 / 1024)}MB` }, 413);
     }
 
-    // 动态壁纸（视频）默认直接存 R2：网站用 <video> 播放，不依赖 Telegram；
-    // 只有勾选了「同时备份到频道」或显式选了 tg 才额外发一份到频道。
     const storeMode = String(form.get('store') || '');
-    const toR2 = isVideo ? true : storeMode !== 'tg';
-    const toTg = isVideo
-      ? storeMode === 'tg' || settings.tg.backupOnUpload
-      : settings.tg.backupOnUpload;
+    const toR2 = storeMode !== 'tg';
+    const toTg = storeMode === 'tg' || settings.tg.backupOnUpload;
 
     const hash = await sha256Hex(orig.bytes);
     const sig = String(form.get('sig') || '').trim().toLowerCase().replace(/[^0-9a-f]/g, '').slice(0, 64);
@@ -329,11 +297,8 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     }
 
     const disp = await fileBytes(form.get('display'));
-    const poster = await fileBytes(form.get('poster'));
     const title = String(form.get('title') || '').trim().slice(0, 120);
     const tags = normalizeTags(form.get('tags'));
-    const width = num(form.get('w'));
-    const height = num(form.get('h'));
     const keepOrig = settings.compress.keepOriginals;
 
     let origKey: string | null = null;
@@ -347,12 +312,6 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
       dispKey = makeKey(albumId, hash + randomHex(3), disp.mime, 'd');
       await putObject(c.env, dispKey, disp.bytes, disp.mime);
     }
-    let posterKey = '';
-    if (poster) {
-      posterKey = makeKey(albumId, hash + randomHex(2), 'image/jpeg', 'p');
-      await putObject(c.env, posterKey, poster.bytes, 'image/jpeg');
-    }
-
     let w = num(form.get('w'));
     let h = num(form.get('h'));
     if (!w || !h) {
@@ -374,8 +333,8 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     }
 
     const res = await c.env.DB.prepare(
-      `INSERT INTO photos (album_id, hash, sig, w, h, size, orig_key, disp_key, poster_key, title, mime, media, duration, orientation, tags, source, views, sort, seq, visible, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'upload', 0, ?, ?, 1, ?)`,
+      `INSERT INTO photos (album_id, hash, sig, w, h, size, orig_key, disp_key, title, mime, orientation, tags, source, views, sort, seq, visible, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'upload', 0, ?, ?, 1, ?)`,
     )
       .bind(
         albumId,
@@ -386,11 +345,8 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
         disp?.size ?? orig.size,
         origKey,
         dispKey,
-        posterKey,
         title,
         disp?.mime || orig.mime,
-        mediaKind,
-        num(form.get('duration')),
         orientation,
         tags,
         num(form.get('sort')),
@@ -407,12 +363,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
         const mime = disp?.mime || orig.mime;
         const ext = (mime.split('/')[1] || 'jpg').split(';')[0].replace('+xml', '');
         const caption = title || name;
-        const up = await tgUpload(settings, bytes, `${caption}.${ext}`, mime, caption, {
-          duration: num(form.get('duration')),
-          width,
-          height,
-          thumb: poster?.bytes,
-        }).catch(() => null);
+        const up = await tgUpload(settings, bytes, `${caption}.${ext}`, mime, caption).catch(() => null);
         if (up) {
           await c.env.DB.prepare('UPDATE photos SET tg_chat = ?, tg_msg = ?, tg_file = ? WHERE id = ?')
             .bind(up.chat, up.msg, up.file, id)
@@ -420,16 +371,12 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
         }
         return up;
       };
-      if (isVideo && storeMode === 'tg') {
-        // 显式要求存频道时，必须确认 Telegram 返回了可播放的视频消息（需 MP4）
-        if (!/^video\/mp4(?:;|$)/.test(orig.mime)) {
-          return c.json({ error: 'Telegram 频道原生播放需要 MP4；动态壁纸存 R2 不需要转码，请改选存到 R2' }, 415);
-        }
+      if (storeMode === 'tg') {
         const up = await doUpload();
         if (!up) {
           await c.env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(id).run();
-          await deleteObjects(c.env, [origKey, dispKey, posterKey]);
-          return c.json({ error: '视频发送到频道失败，请改存 R2' }, 502);
+          await deleteObjects(c.env, [origKey, dispKey]);
+          return c.json({ error: '图片发送到频道失败，请改存 R2' }, 502);
         }
       } else {
         c.executionCtx.waitUntil(doUpload());
@@ -443,7 +390,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
   app.post('/api/admin/photos/:id/display', async (c) => {
     const id = num(c.req.param('id'));
     const p = await c.env.DB.prepare('SELECT * FROM photos WHERE id = ?').bind(id).first<Photo>();
-    if (!p) return c.json({ error: '照片不存在' }, 404);
+    if (!p || !String(p.mime || '').startsWith('image/')) return c.json({ error: '照片不存在' }, 404);
     const form = await c.req.formData();
     const disp = await fileBytes(form.get('display'));
     if (!disp) return c.json({ error: '缺少文件' }, 400);
@@ -461,7 +408,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
   app.get('/api/admin/photos/:id/original', async (c) => {
     const id = num(c.req.param('id'));
     const p = await c.env.DB.prepare('SELECT * FROM photos WHERE id = ?').bind(id).first<Photo>();
-    if (!p) return c.notFound();
+    if (!p || !String(p.mime || '').startsWith('image/')) return c.notFound();
     if (!p.orig_key) {
       if (p.ext_url) return c.redirect(p.ext_url);
       if (p.disp_key) {
@@ -740,10 +687,10 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     const ids: number[] = Array.isArray(body.ids) ? body.ids.map((n: any) => num(n)).filter(Boolean) : [];
     const albumId = num(body.albumId);
     const where = ids.length
-      ? `id IN (${ids.map(() => '?').join(',')})`
+      ? `id IN (${ids.map(() => '?').join(',')}) AND mime LIKE 'image/%'`
       : albumId
-        ? 'album_id = ?'
-        : '1 = 1';
+        ? "album_id = ? AND mime LIKE 'image/%'"
+        : "mime LIKE 'image/%'";
     const args = ids.length ? ids : albumId ? [albumId] : [];
     const { results } = await c.env.DB.prepare(`SELECT * FROM photos WHERE ${where} ORDER BY album_id, seq, id LIMIT 100`)
       .bind(...args)
@@ -784,28 +731,6 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
         }
         if (!bytes) {
           failed++;
-          continue;
-        }
-
-        if (p.media === 'video') {
-          const poster = p.poster_key ? await c.env.BUCKET.get(p.poster_key) : null;
-          const thumb = poster ? await poster.arrayBuffer() : undefined;
-          const ext = (mime.split('/')[1] || 'mp4').split(';')[0];
-          const caption = p.title || name;
-          const uploaded = await tgUpload(settings, bytes, `${name}.${ext}`, mime, caption, {
-            duration: p.duration,
-            width: p.w,
-            height: p.h,
-            thumb,
-          });
-          if (!uploaded) {
-            failed++;
-            continue;
-          }
-          await c.env.DB.prepare('UPDATE photos SET tg_chat = ?, tg_msg = ?, tg_file = ? WHERE id = ?')
-            .bind(uploaded.chat, uploaded.msg, uploaded.file, p.id)
-            .run();
-          sent++;
           continue;
         }
 
@@ -864,7 +789,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     const ids: number[] = Array.isArray(body.ids) ? body.ids.map((n: any) => num(n)).filter(Boolean) : [];
     const where = ids.length ? `AND id IN (${ids.map(() => '?').join(',')})` : '';
     const { results } = await c.env.DB.prepare(
-      `SELECT * FROM photos WHERE ext_url IS NOT NULL AND ext_url <> '' ${where} LIMIT 200`,
+      `SELECT * FROM photos WHERE mime LIKE 'image/%' AND ext_url IS NOT NULL AND ext_url <> '' ${where} LIMIT 200`,
     )
       .bind(...ids)
       .all<Photo>();
@@ -915,7 +840,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     return c.json({ ok: true, moved, failed, duplicated });
   });
 
-  /* -------------------------------- 图片 / 视频采集 -------------------------------- */
+  /* -------------------------------- 图片采集 -------------------------------- */
   app.post('/api/admin/scrape', async (c) => {
     const body = await c.req.json().catch(() => ({}));
     const url = String(body.url || '').trim();
@@ -925,25 +850,20 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
       headers: {
         'user-agent':
           'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
-        accept: 'text/html,application/xhtml+xml,image/*,video/*,*/*',
+        accept: 'text/html,application/xhtml+xml,image/*,*/*',
       },
     }).catch(() => null);
     if (!res) return c.json({ error: '抓取失败，检查网络或该站点是否允许访问' }, 400);
 
     const type = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    const directVideoMime = isSupportedVideoMime(type) ? type : videoMimeFromUrl(res.url || url);
     if (type.startsWith('image/')) {
-      return c.json({ images: [{ url: res.url || url, width: 0, height: 0 }], videos: [], direct: true });
+      return c.json({ images: [{ url: res.url || url, width: 0, height: 0 }], direct: true });
     }
-    if (directVideoMime) {
-      return c.json({ images: [], videos: [{ url: res.url || url, mime: directVideoMime }], direct: true });
-    }
-    if (!type.includes('html')) return c.json({ error: '该地址不是网页或支持的视频文件：' + type }, 400);
+    if (!type.includes('html')) return c.json({ error: '该地址不是网页或图片文件：' + type }, 400);
 
     const html = await res.text();
     const base = res.url || url;
     const found = new Map<string, { url: string; width: number; height: number }>();
-    const videos = new Map<string, { url: string; mime: string }>();
 
     const push = (raw: string, w = 0, h = 0) => {
       const u = String(raw || '').trim().replace(/&amp;/gi, '&');
@@ -957,20 +877,6 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
       }
       if (!/^https?:/i.test(abs)) return;
       if (!found.has(abs)) found.set(abs, { url: abs, width: w, height: h });
-    };
-
-    const pushVideo = (raw: string, declaredMime = '') => {
-      const u = String(raw || '').trim().replace(/&amp;/gi, '&');
-      if (!u || u.startsWith('data:') || u.startsWith('blob:')) return;
-      let abs: string;
-      try {
-        abs = new URL(u, base).toString();
-      } catch {
-        return;
-      }
-      if (!/^https?:/i.test(abs)) return;
-      const mime = isSupportedVideoMime(declaredMime) ? declaredMime.split(';')[0] : videoMimeFromUrl(abs);
-      if (mime && !videos.has(abs)) videos.set(abs, { url: abs, mime });
     };
 
     const og = html.match(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']+)["']/i);
@@ -991,32 +897,10 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
       if (found.size >= 200) break;
     }
 
-    const mediaRe = /<(?:video|source)\b[^>]*>/gi;
-    while ((m = mediaRe.exec(html))) {
-      const tag = m[0];
-      const src =
-        tag.match(/\b(?:src|data-src|data-original)=["']([^"']+)["']/i)?.[1] ||
-        tag.match(/\bdata-video=["']([^"']+)["']/i)?.[1];
-      if (!src) continue;
-      const mime = tag.match(/\btype=["']([^"']+)["']/i)?.[1] || '';
-      pushVideo(src, mime);
-    }
-
-    const metaRe = /<meta\b[^>]*>/gi;
-    while ((m = metaRe.exec(html))) {
-      const tag = m[0];
-      if (!/\b(?:property|name)=["']og:video(?::(?:url|secure_url))?["']/i.test(tag)) continue;
-      const content = tag.match(/\bcontent=["']([^"']+)["']/i)?.[1];
-      if (content) pushVideo(content);
-    }
-
-    const videoUrlRe = /(?:https?:)?\/\/[^"'\\\s<>]+?\.(?:mp4|webm|mov|m4v)(?:\?[^"'\\\s<>]*)?/gi;
-    while ((m = videoUrlRe.exec(html))) pushVideo(m[0]);
-
-    return c.json({ images: [...found.values()].slice(0, 120), videos: [...videos.values()].slice(0, 60) });
+    return c.json({ images: [...found.values()].slice(0, 120) });
   });
 
-  /* 采集时由浏览器经此代理拉取图片或视频，限制文件大小并绕开跨域限制 */
+  /* 采集时由浏览器经此代理拉取图片，限制文件大小并绕开跨域限制 */
   app.get('/api/admin/proxy', async (c) => {
     const url = c.req.query('url') || '';
     if (!/^https?:\/\//i.test(url)) return c.text('bad url', 400);
@@ -1028,15 +912,10 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     }).catch(() => null);
     if (!res || !res.ok) return c.text('fetch failed', 400);
 
-    const upstreamType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    const inferredVideoMime = videoMimeFromUrl(url);
-    const mime = upstreamType === 'application/octet-stream' && inferredVideoMime
-      ? inferredVideoMime
-      : upstreamType || inferredVideoMime || 'image/jpeg';
-    const isVideo = isSupportedVideoMime(mime);
-    const limit = isVideo ? MAX_VIDEO : MAX_UPLOAD;
+    const mime = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!mime.startsWith('image/')) return c.text('仅支持图片', 415);
     const len = Number(res.headers.get('content-length') || 0);
-    if (len > limit) return c.text('文件超过大小限制', 413);
+    if (len > MAX_UPLOAD) return c.text('文件超过大小限制', 413);
 
     const headers = new Headers();
     headers.set('content-type', mime);
@@ -1048,7 +927,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
       new TransformStream<Uint8Array, Uint8Array>({
         transform(chunk, controller) {
           received += chunk.byteLength;
-          if (received > limit) throw new Error('文件超过大小限制');
+          if (received > MAX_UPLOAD) throw new Error('文件超过大小限制');
           controller.enqueue(chunk);
         },
       }),
@@ -1291,7 +1170,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
           slug,
           String(a.title || slug),
           String(a.description || ''),
-          ['image', 'video', 'mixed', 'mobile', 'desktop'].includes(String(a.kind)) ? String(a.kind) : 'image',
+          'image',
           a.category === 'desktop' ? 'desktop' : 'mobile',
           normalizeTags(a.tags),
           num(a.price),
@@ -1307,6 +1186,7 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     }
 
     for (const p of Array.isArray(data.photos) ? data.photos : []) {
+      if (!String(p.mime || 'image/jpeg').startsWith('image/')) continue;
       const albumId = albumMap.get(Number(p.album_id));
       if (!albumId) continue;
       const hash = String(p.hash || '');
@@ -1317,8 +1197,9 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
       // 只恢复有真实文件的记录（R2 key 还在的）
       if (!p.orig_key && !p.disp_key && !p.tg_file && !p.ext_url) continue;
       await c.env.DB.prepare(
-        `INSERT INTO photos (album_id, hash, sig, w, h, size, orig_key, disp_key, mime, media, duration, orientation, tags, source, ext_url, tg_chat, tg_msg, tg_file, views, sort, seq, visible, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO photos (album_id, hash, sig, w, h, size, orig_key, disp_key, mime, orientation, tags, source, ext_url, tg_chat, tg_msg, tg_file, views, sort, seq, visible, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+
       )
         .bind(
           albumId,
@@ -1330,8 +1211,6 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
           p.orig_key ?? null,
           p.disp_key ?? null,
           String(p.mime || 'image/jpeg'),
-          String(p.media || 'image'),
-          num(p.duration),
           pickOrientation(p.orientation, num(p.w), num(p.h), 'mobile'),
           normalizeTags(p.tags),
           String(p.source || 'upload'),

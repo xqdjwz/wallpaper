@@ -24,30 +24,19 @@ export async function tgCall(token: string, method: string, params: Record<strin
   return data;
 }
 
-/** 上传一个文件到频道 / 群组：图片按照片发，视频按视频发，其它按文件发 */
-export interface VideoMeta {
-  duration?: number;
-  width?: number;
-  height?: number;
-  thumb?: Uint8Array | ArrayBuffer;
-}
-
+/** 上传图片到频道 / 群组：小图按照片发，大图按文件发 */
 export async function tgUpload(
   s: SiteSettings,
   bytes: ArrayBuffer | Uint8Array,
   filename: string,
   mime: string,
   caption: string,
-  video?: VideoMeta,
 ): Promise<{ chat: string; msg: number; file: string } | null> {
   if (!tgReady(s)) return null;
   const size = (bytes as any).byteLength ?? 0;
-  const isVideo = /^video\//.test(mime || '');
-  const canPhoto = !isVideo && size <= 9.5 * 1024 * 1024;
-  const videoMime = /^video\/mp4(?:;|$)/.test(mime || '') ? mime : 'video/mp4';
-  const canVideo = isVideo && /^video\/mp4(?:;|$)/.test(mime || '') && size <= 50 * 1024 * 1024;
+  const canPhoto = size <= 9.5 * 1024 * 1024;
 
-  const send = async (method: 'sendPhoto' | 'sendDocument' | 'sendVideo', field: 'photo' | 'document' | 'video') => {
+  const send = async (method: 'sendPhoto' | 'sendDocument', field: 'photo' | 'document') => {
     const form = new FormData();
     form.append('chat_id', s.tg.chatId);
     if (caption) {
@@ -55,37 +44,18 @@ export async function tgUpload(
       form.append('parse_mode', 'HTML');
     }
     form.append('disable_notification', 'true');
-    form.append(field, new Blob([bytes as any], { type: field === 'video' ? videoMime : mime || 'application/octet-stream' }), filename);
-    if (field === 'video') {
-      form.append('supports_streaming', 'true');
-      if (video?.duration) form.append('duration', String(Math.round(video.duration)));
-      if (video?.width) form.append('width', String(Math.round(video.width)));
-      if (video?.height) form.append('height', String(Math.round(video.height)));
-      if (video?.thumb) {
-        const tb = video.thumb as any;
-        if (tb.byteLength <= 200 * 1024) {
-          form.append('thumbnail', new Blob([tb], { type: 'image/jpeg' }), 'thumbnail.jpg');
-        }
-      }
-    }
+    form.append(field, new Blob([bytes as any], { type: mime || 'application/octet-stream' }), filename);
     const res = await fetch(`${API}/bot${s.tg.token}/${method}`, { method: 'POST', body: form });
     return (await res.json().catch(() => ({ ok: false }))) as TgResult;
   };
 
-  let data: TgResult;
-  if (canPhoto) data = await send('sendPhoto', 'photo');
-  else if (canVideo) data = await send('sendVideo', 'video');
-  else data = await send('sendDocument', 'document');
+  let data = canPhoto ? await send('sendPhoto', 'photo') : await send('sendDocument', 'document');
   if (!data.ok && canPhoto) data = await send('sendDocument', 'document');
   if (!data.ok) {
     console.error('telegram upload failed', data.description);
     return null;
   }
-  if (canVideo && !data.result?.video) {
-    console.error('telegram did not return a playable video');
-    return null;
-  }
-  const media = data.result?.document ?? data.result?.video ?? data.result?.photo?.at?.(-1);
+  const media = data.result?.document ?? data.result?.photo?.at?.(-1);
   return { chat: String(data.result?.chat?.id ?? s.tg.chatId), msg: data.result.message_id, file: media?.file_id ?? '' };
 }
 
@@ -157,7 +127,6 @@ export async function tgSendMediaGroup(
     caption: string;
     w?: number;
     h?: number;
-    thumb?: ArrayBuffer | Uint8Array;
   }[],
 ): Promise<{ msg: number; file: string }[]> {
   if (!tgReady(s) || !items.length) return [];
@@ -169,25 +138,10 @@ export async function tgSendMediaGroup(
     const w = Number(it.w || 0);
     const h = Number(it.h || 0);
     const ratioOk = !w || !h || (w + h <= 10000 && Math.max(w, h) / Math.min(w, h) <= 20);
-    const isVideo = /^video\//.test(it.mime || '');
-    const asPhoto = !isVideo && size <= 9.5 * 1024 * 1024 && ratioOk;
-    const asVideo = isVideo && /^video\/mp4(?:;|$)/.test(it.mime || '') && size <= 50 * 1024 * 1024;
     const item: Record<string, unknown> = {
-      type: asPhoto ? 'photo' : asVideo ? 'video' : 'document',
+      type: size <= 9.5 * 1024 * 1024 && ratioOk ? 'photo' : 'document',
       media: 'attach://file' + i,
     };
-    if (asVideo) {
-      item.supports_streaming = true;
-      if (w && h) {
-        item.width = w;
-        item.height = h;
-      }
-      if (it.thumb && it.thumb.byteLength <= 200 * 1024) {
-        const thumbKey = 'thumb' + i;
-        form.append(thumbKey, new Blob([it.thumb as any], { type: 'image/jpeg' }), 'thumb.jpg');
-        item.thumbnail = 'attach://' + thumbKey;
-      }
-    }
     if (it.caption) {
       item.caption = it.caption.slice(0, 900);
       item.parse_mode = 'HTML';
@@ -204,6 +158,6 @@ export async function tgSendMediaGroup(
   }
   return (data.result ?? []).map((m: any) => ({
     msg: m.message_id,
-    file: m.document?.file_id ?? m.video?.file_id ?? m.photo?.at?.(-1)?.file_id ?? '',
+    file: m.document?.file_id ?? m.photo?.at?.(-1)?.file_id ?? '',
   }));
 }

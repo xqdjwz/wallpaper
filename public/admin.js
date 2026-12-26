@@ -245,238 +245,23 @@
     return { blob: out, w: targetW, h: targetH, mime: out.type || mime, raw: false };
   }
 
-  function stripExt(name) {
-    return String(name || '').replace(/\.[^.]+$/, '').slice(0, 80);
-  }
-
-  function videoMeta(file) {
-    return new Promise(function (resolve) {
-      var url = URL.createObjectURL(file);
-      var v = document.createElement('video');
-      var done = false;
-      var finish = function (d) {
-        if (done) return;
-        done = true;
-        try { URL.revokeObjectURL(url); } catch (e) {}
-        resolve(d);
-      };
-      v.preload = 'metadata';
-      v.onloadedmetadata = function () {
-        finish({ w: v.videoWidth || 0, h: v.videoHeight || 0, d: Math.round(v.duration || 0) });
-      };
-      v.onerror = function () { finish({ w: 0, h: 0, d: 0 }); };
-      setTimeout(function () {
-        finish({ w: v.videoWidth || 0, h: v.videoHeight || 0, d: Math.round(v.duration || 0) });
-      }, 4000);
-      v.src = url;
-    });
-  }
-
-  /* 从视频里抽一帧当封面（Telegram 有了这个才会显示画面） */
-  function videoPoster(file, at) {
-    return new Promise(function (resolve) {
-      var url = URL.createObjectURL(file);
-      var v = document.createElement('video');
-      var done = false;
-      var finish = function (b) {
-        if (done) return;
-        done = true;
-        try { URL.revokeObjectURL(url); } catch (e) {}
-        resolve(b);
-      };
-      var grab = function () {
-        try {
-          var w = v.videoWidth || 640;
-          var h = v.videoHeight || 360;
-          var scale = Math.min(1, 320 / Math.max(w, h));
-          var c = document.createElement('canvas');
-          c.width = Math.round(w * scale);
-          c.height = Math.round(h * scale);
-          c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
-          c.toBlob(function (b) {
-            if (!b || b.size <= 190 * 1024) return finish(b);
-            c.toBlob(function (smaller) { finish(smaller && smaller.size < 200 * 1024 ? smaller : null); }, 'image/jpeg', 0.45);
-          }, 'image/jpeg', 0.72);
-        } catch (e) {
-          finish(null);
-        }
-      };
-      v.muted = true;
-      v.playsInline = true;
-      v.preload = 'auto';
-      v.onloadedmetadata = function () {
-        var t = Math.min(at || 2, Math.max(0.2, (v.duration || 4) * 0.1));
-        v.currentTime = t;
-      };
-      v.onseeked = grab;
-      v.onerror = function () { finish(null); };
-      setTimeout(function () { finish(null); }, 8000);
-      v.src = url;
-    });
-  }
-
-  /* 浏览器端视频压缩；音轨经 AudioContext 静音输出到录制流，支持时优先输出 MP4 */
-  async function compressVideo(file, targetH, onProgress, requireMp4) {
-    var mp4Types = [
-      'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
-      'video/mp4;codecs=avc1.42E01E',
-      'video/mp4'
-    ];
-    var mp4Mime = typeof MediaRecorder !== 'undefined'
-      ? mp4Types.filter(function (type) { return MediaRecorder.isTypeSupported(type); })[0]
-      : '';
-    if (requireMp4 && !mp4Mime) {
-      if (/^video\/mp4(?:;|$)/.test(file.type || '')) {
-        onProgress && onProgress(-1);
-        return file;
-      }
-      throw new Error('Telegram 频道原生播放需要 MP4；当前浏览器无法转码，请选择 MP4 原片或改存 R2');
-    }
-    if (!('captureStream' in HTMLMediaElement.prototype) || typeof MediaRecorder === 'undefined') throw new Error('当前浏览器不支持视频压缩，请选「原片上传」');
-    var AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) throw new Error('当前浏览器无法静音压缩并保留音轨，请选「原片上传」');
-
-    var audioContext = new AudioContextClass();
-    var url = '';
-    var v = document.createElement('video');
-    var audioSource = null;
-    var audioDestination = null;
-    var stream = null;
-    var rec = null;
-    var stopped = null;
-    var raf = 0;
-    try {
-      await audioContext.resume();
-      url = URL.createObjectURL(file);
-      v.playsInline = true;
-      v.src = url;
-      await new Promise(function (res, rej) {
-        v.onloadedmetadata = res;
-        v.onerror = function () { rej(new Error('视频解码失败')); };
-      });
-
-      audioSource = audioContext.createMediaElementSource(v);
-      audioDestination = audioContext.createMediaStreamDestination();
-      audioSource.connect(audioDestination);
-
-      var scale = Math.min(1, targetH / (v.videoHeight || targetH));
-      var w = Math.round((v.videoWidth || 640) * scale);
-      var h = Math.round((v.videoHeight || 360) * scale);
-      w -= w % 2;
-      h -= h % 2;
-
-      var canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      var ctx = canvas.getContext('2d');
-
-      stream = canvas.captureStream(30);
-      audioDestination.stream.getAudioTracks().forEach(function (t) { stream.addTrack(t); });
-      // 不连接 audioContext.destination，因此不会从扬声器播放，但录制流仍包含音轨。
-      v.muted = false;
-
-      var types = (mp4Mime ? [mp4Mime] : []).concat([
-        'video/webm;codecs=vp9',
-        'video/webm;codecs=vp8',
-        'video/webm'
-      ]);
-      var mime = types.filter(function (type) { return MediaRecorder.isTypeSupported(type); })[0];
-      if (!mime) throw new Error('当前浏览器不支持视频压缩，请选「原片上传」');
-      var baseMime = mime.split(';')[0];
-      var ext = baseMime === 'video/mp4' ? '.mp4' : '.webm';
-      var bitrate = Math.min(4_000_000, Math.round(w * h * 30 * 0.12));
-      rec = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: bitrate, audioBitsPerSecond: 128000 });
-      var chunks = [];
-      rec.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
-
-      stopped = new Promise(function (res) { rec.onstop = res; });
-      rec.start(1000);
-
-      var draw = function () {
-        if (v.paused || v.ended) return;
-        ctx.drawImage(v, 0, 0, w, h);
-        if (onProgress && v.duration) onProgress(Math.min(1, v.currentTime / v.duration));
-        raf = requestAnimationFrame(draw);
-      };
-
-      await v.play();
-      draw();
-      await new Promise(function (res) {
-        v.onended = function () {
-          cancelAnimationFrame(raf);
-          setTimeout(res, 300);
-        };
-      });
-      rec.stop();
-      await stopped;
-
-      var out = new Blob(chunks, { type: mime });
-      return new File([out], (file.name || 'video').replace(/\.[^.]+$/, '') + ext, { type: baseMime });
-    } finally {
-      cancelAnimationFrame(raf);
-      if (rec && rec.state !== 'inactive') {
-        var stopWait = stopped || new Promise(function (res) { rec.addEventListener('stop', res, { once: true }); });
-        try { rec.stop(); } catch (e) {}
-        try { await stopWait; } catch (e) {}
-      }
-      [stream, audioDestination && audioDestination.stream].forEach(function (mediaStream) {
-        if (mediaStream) mediaStream.getTracks().forEach(function (track) { track.stop(); });
-      });
-      if (audioSource) {
-        try { audioSource.disconnect(); } catch (e) {}
-      }
-      if (audioContext.state !== 'closed') {
-        try { await audioContext.close(); } catch (e) {}
-      }
-      if (url) {
-        try { URL.revokeObjectURL(url); } catch (e) {}
-      }
-    }
-  }
-
   async function uploadBlob(file, albumId, onState, opts) {
     opts = opts || {};
     var fd = new FormData();
     fd.append('albumId', String(albumId));
-    var isVideo = /^video\//.test(file.type || '');
-
-    if (isVideo) {
-      var src = file;
-      if (opts.videoHeight) {
-        onState && onState('压缩中 0%');
-        src = await compressVideo(file, opts.videoHeight, function (p) {
-          onState && onState(p < 0 ? '浏览器不支持 MP4 编码，直接使用原片' : '压缩中 ' + Math.round(p * 100) + '%');
-        }, opts.store !== 'r2');
-      }
-      if (opts.store !== 'r2' && !/^video\/mp4(?:;|$)/.test(src.type || '')) {
-        throw new Error('Telegram 频道原生播放需要 MP4；请上传 MP4 视频或改选存到 R2');
-      }
-      onState && onState('读取时长…');
-      var meta = await videoMeta(src);
-      var poster = await videoPoster(src, 2);
-      fd.append('original', src, src.name || 'video.mp4');
-      if (poster) fd.append('poster', poster, 'poster.jpg');
-      fd.append('title', opts.title || stripExt(file.name));
-      fd.append('w', String(meta.w || 0));
-      fd.append('h', String(meta.h || 0));
-      fd.append('duration', String(meta.d || 0));
-      if (opts.store === 'r2') fd.append('store', 'r2');
-      if (opts.tags) fd.append('tags', opts.tags);
-    } else {
-      onState && onState('处理中…');
-      var opt = procOptions();
-      var proc = await processImage(file, opt);
-      fd.append('original', file, file.name || 'photo.jpg');
-      if (!proc.raw) fd.append('display', proc.blob, 'display.' + extFor(proc.mime));
-      fd.append('w', String(proc.w));
-      fd.append('h', String(proc.h));
-      var sig = await imageSig(file);
-      if (sig) fd.append('sig', sig);
-      if (opts.title) fd.append('title', opts.title);
-      if (opts.store === 'tg') fd.append('store', 'tg');
-      if (opts.tags) fd.append('tags', opts.tags);
-      if (proc.w && proc.h) fd.append('orientation', proc.h > proc.w ? 'mobile' : 'desktop');
-    }
+    onState && onState('处理中…');
+    var opt = procOptions();
+    var proc = await processImage(file, opt);
+    fd.append('original', file, file.name || 'photo.jpg');
+    if (!proc.raw) fd.append('display', proc.blob, 'display.' + extFor(proc.mime));
+    fd.append('w', String(proc.w));
+    fd.append('h', String(proc.h));
+    var sig = await imageSig(file);
+    if (sig) fd.append('sig', sig);
+    if (opts.title) fd.append('title', opts.title);
+    if (opts.store === 'tg') fd.append('store', 'tg');
+    if (opts.tags) fd.append('tags', opts.tags);
+    if (proc.w && proc.h) fd.append('orientation', proc.h > proc.w ? 'mobile' : 'desktop');
     if (opts.toTelegram) fd.append('toTelegram', '1');
 
     onState && onState('上传中…');
@@ -559,16 +344,15 @@
       '<div class="stat-grid">' +
       '<div class="stat"><b>' + fmtViews(d.views) + '</b><span>总浏览量</span></div>' +
       '<div class="stat"><b>' + d.todayViews + '</b><span>今日浏览</span></div>' +
-      '<div class="stat"><b>' + d.albums + '</b><span>壁纸类目</span></div>' +
-      '<div class="stat"><b>' + d.images + '</b><span>壁纸总数</span></div>' +
-      '<div class="stat"><b>' + d.videos + '</b><span>视频总数</span></div>' +
+      '<div class="stat"><b>' + d.albums + '</b><span>壁纸套集</span></div>' +
+      '<div class="stat"><b>' + d.photos + '</b><span>壁纸总数</span></div>' +
       '<div class="stat"><b>' + d.pendingOrders + '</b><span>待支付订单</span></div>' +
       '</div>' +
       '<div class="card"><h3>快速开始</h3><ul class="bullets">' +
       '<li>先到「壁纸分类」建两个类目（手机壁纸 / 电脑壁纸），再到「批量上传」拖入壁纸，前台首页立刻就能看到。</li>' +
       '<li>壁纸方向按图片宽高自动判断（竖图进手机类目、横图进电脑类目），也可以在「壁纸管理」里手动改。</li>' +
       '<li>水印、压缩、防复制都在「站点设置」里，随时开或关；改完可在「壁纸管理」里一键重做展示图。</li>' +
-      '<li>「图片 / 视频采集」填网页地址即可解析可访问的媒体直链；视频可导入 Telegram 或 R2。</li>' +
+      '<li>「壁纸采集」填写网页地址即可解析并导入图片，也可选择存到 R2、Telegram 或仅保存外链。</li>'+
       '<li>Telegram：把机器人拉进频道并给管理员权限，然后在「Telegram」里点注册 webhook，往频道发图即自动入库。</li>' +
       '</ul></div>';
   }
@@ -651,11 +435,9 @@
       var sel = state.selected.has(p.id);
       var nm = p.title || (albumTitle ? albumTitle + String(p.seq || 0).padStart(2, '0') : '#' + p.id);
       return '<div class="photo-cell' + (sel ? ' sel' : '') + (p.visible ? '' : ' hidden-photo') + '" data-act="pick" data-id="' + p.id + '" title="' + esc(nm) + '">' +
-        '<span class="thumb">' + (p.media === 'video'
-          ? '<video src="/i/' + p.id + '/t' + p.id + '" poster="/p/' + p.id + '/' + p.created_at + '" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover"></video>'
-          : '<img src="/i/' + p.id + '/t' + p.id + '" loading="lazy" alt="' + esc(nm) + '">') + '</span>' +
+        '<span class="thumb"><img src="/i/' + p.id + '/t' + p.id + '" loading="lazy" alt="' + esc(nm) + '"></span>' +
         '<span class="pick"></span>' +
-        '<span class="meta"><span>' + esc(nm) + '</span><span>' + (p.tags ? esc(p.tags) : ((p.media === 'video' ? '▶ ' : '') + (p.ext_url ? '外链' : fmtSize(p.size)))) + '</span></span>' +
+        '<span class="meta"><span>' + esc(nm) + '</span><span>' + (p.tags ? esc(p.tags) : (p.ext_url ? '外链' : fmtSize(p.size))) + '</span></span>' +
         '</div>';
     }).join('');
 
@@ -706,7 +488,7 @@
     var s = state.settings;
 
     view.innerHTML =
-      '<h2 class="pg">上传壁纸</h2><p class="pg-sub">静态壁纸（jpg / png / webp / avif）和动态壁纸（mp4 / webm / mov）都可以上传</p>' +
+      '<h2 class="pg">上传壁纸</h2><p class="pg-sub">支持 jpg / png / webp / avif 等图片格式</p>'+
       '<div class="card"><div class="row" style="margin-bottom:14px">' +
       '<label class="field" style="max-width:240px"><span>上传到类目</span><select id="up-album">' + albumOptions(sel, false) + '</select></label>' +
       '<label class="field" style="max-width:240px"><span>按壁纸方向自动归类</span><select id="up-auto">' +
@@ -721,22 +503,16 @@
       '<input type="text" id="up-tags" placeholder="例如：星空, 二次元, 4K, 风景"></label>' +
       '</div>' +
       '<div class="row" style="margin-bottom:12px">' +
-      '<label class="field" style="max-width:300px"><span>动态壁纸压缩</span><select id="up-video-h">' +
-      '<option value="0" selected>原片上传（最清晰，推荐）</option>' +
-      '<option value="1080">压到 1080p</option>' +
-      '<option value="720">压到 720p</option>' +
-      '</select></label>' +
       '<label class="check"><input type="checkbox" id="up-tg-backup"' + (s.tg.backupOnUpload && s.tg.token ? ' checked' : '') + '> 上传后同时备份到 Telegram 频道（可选）</label>' +
       '</div>' +
-      '<div class="drop" id="dropzone"><b>把壁纸拖到这里，或点击选择文件</b><br>静态图 jpg / png / webp / avif ≤ 25MB；动态壁纸 mp4 / webm / mov ≤ 100MB</div>' +
-      '<input type="file" id="file-input" accept="image/*,video/mp4,video/webm,video/quicktime,video/x-m4v" multiple hidden>' +
+      '<div class="drop" id="dropzone"><b>把壁纸拖到这里，或点击选择文件</b><br>图片最大 25MB</div>' +
+      '<input type="file" id="file-input" accept="image/*" multiple hidden>' +
       '<div class="queue" id="queue"></div>' +
-      '<p class="bullets" style="margin-top:14px">' +
-      '<li>静态壁纸按内容哈希去重，重复的会标「重复」跳过；动态壁纸按原文件哈希去重。</li>' +
+      '<ul class="bullets" style="margin-top:14px">' +
+      '<li>图片按内容哈希去重，重复的会标「重复」跳过。</li>' +
       '<li>竖屏（高 > 宽）自动进「手机壁纸」，横屏自动进「电脑壁纸」；类目不存在时会自动创建。</li>' +
-      '<li>动态壁纸直接存 R2（网站用视频播放，支持拖动进度、静音/有声），上传时自动截一帧做封面。</li>' +
-      '<li>动态壁纸不加水印、不做压缩（除非你在上面选了压缩）；想保原画质就保持「原片上传」。</li>' +
-      '<li>动态壁纸超过 100MB 会被拒绝，可用剪辑软件压小一点再传。</li></p>' +
+      '<li>压缩、水印与方向识别均在浏览器端完成后上传。</li>' +
+      '</ul>' +
       '</div>';
 
     var dz = document.getElementById('dropzone');
@@ -754,7 +530,7 @@
     });
     dz.addEventListener('drop', function (e) {
       var files = Array.prototype.slice.call(e.dataTransfer.files).filter(function (f) {
-        return /^image\//.test(f.type) || /^video\//.test(f.type);
+        return /^image\//.test(f.type);
       });
       if (files.length) handleFiles(files);
     });
@@ -783,8 +559,6 @@
 
   async function handleFiles(files) {
     var albumId = Number(document.getElementById('up-album').value);
-    var storeEl = document.getElementById('up-store');
-    var storeMode = storeEl ? storeEl.value : 'auto';
     var autoEl = document.getElementById('up-auto');
     var autoRoute = !autoEl || autoEl.value === '1';
     var cats = null;
@@ -798,8 +572,6 @@
     var savedWm = overlay.watermark.enabled;
     overlay.compress.enabled = document.getElementById('up-compress').checked;
     overlay.watermark.enabled = document.getElementById('up-watermark').checked;
-    var vhEl = document.getElementById('up-video-h');
-    var videoHeight = vhEl ? Number(vhEl.value) || 0 : 0;
     var tgBackupEl = document.getElementById('up-tg-backup');
     var tgBackup = !!(tgBackupEl && tgBackupEl.checked);
     var upTagsEl = document.getElementById('up-tags');
@@ -820,17 +592,16 @@
       var item = list[i];
       item.bar.style.width = '15%';
       try {
-        var isVid = /^video\//.test(item.file.type || '');
         var targetAlbum = albumId;
         if (autoRoute && cats) {
-          var dims = isVid ? await videoMeta(item.file) : await imageSizeOf(item.file);
+          var dims = await imageSizeOf(item.file);
           targetAlbum = dims && dims.w > dims.h ? cats.desktop : cats.mobile;
         }
         var r = await uploadBlob(
           item.file,
           targetAlbum,
           function (t) { item.stateEl.textContent = t; },
-          { videoHeight: isVid ? videoHeight : 0, toTelegram: tgBackup, tags: upTags }
+          { toTelegram: tgBackup, tags: upTags }
         );
         if (r.skipped) {
           dup++;
@@ -880,21 +651,20 @@
     var tgOk = !!(state.settings.tg.enabled && state.settings.tg.token && state.settings.tg.chatId);
     var sel = state.photoAlbum || (albums[0] && albums[0].id) || 0;
     view.innerHTML =
-      '<h2 class="pg">图片 / 视频采集</h2><p class="pg-sub">粘贴图集或视频网页地址，解析其中可直接访问的图片及视频链接，再批量入库</p>' +
+      '<h2 class="pg">壁纸采集</h2><p class="pg-sub">粘贴图集网页地址，解析其中可访问的图片并批量入库</p>' +
       '<div class="card"><div class="row">' +
       '<label class="field" style="flex:2"><span>页面地址</span><input type="url" id="scrape-url" placeholder="https://example.com/gallery/123"></label>' +
-      '<label class="field" style="max-width:220px"><span>存入类目</span><select id="scrape-album">' + albumOptions(sel, false) + '</select></label>' +
-      '<button class="btn primary" data-act="scrape-parse">解析媒体</button>' +
+      '<label class="field" style="max-width:220px"><span>存入套集</span><select id="scrape-album">' + albumOptions(sel, false) + '</select></label>' +
+      '<button class="btn primary" data-act="scrape-parse">解析图片</button>' +
       '</div>' +
       '<div class="toolbar" style="margin-top:6px">' +
-      '<label class="check"><input type="radio" name="scrape-mode" value="tg"' + (tgOk ? ' checked' : '') + '> 默认频道群组（视频超过 20MB 同存 R2）</label>' +
+      '<label class="check"><input type="radio" name="scrape-mode" value="tg"' + (tgOk ? ' checked' : '') + (tgOk ? '' : ' disabled') + '> 直接发送到 Telegram</label>' +
       '<label class="check"><input type="radio" name="scrape-mode" value="r2"' + (tgOk ? '' : ' checked') + '> 存到 R2</label>' +
-      '<label class="check"><input type="radio" name="scrape-mode" value="link"> 仅存外链（仅图片）</label>' +
+      '<label class="check"><input type="radio" name="scrape-mode" value="link"> 仅保存外链</label>' +
       '<label class="field" style="max-width:170px;margin:0 0 0 6px"><span>裁掉图片边缘 %</span>' +
       '<input type="number" id="scrape-crop" min="0" max="30" step="0.5" value="0"></label>' +
       '</div>' +
-      '<p class="muted">支持网页中的 MP4、WebM、MOV、M4V 直链；视频最大 50MB。频道原生播放需要 MP4，超过 20MB 会额外缓存到 R2 供网站播放。' +
-      (tgOk ? '' : ' 尚未配置 Telegram，视频请选择存到 R2。') + '</p>' +
+      '<p class="muted">仅采集图片，单张上限 25MB。' + (tgOk ? '' : ' 尚未配置 Telegram。') + '</p>' +
       '</div>' +
       '<div class="card"><h3 id="scrape-head">解析结果</h3><div id="scrape-result" class="muted">还没有解析。</div></div>';
   }
@@ -906,13 +676,9 @@
     box.innerHTML = '<p class="loading">解析中…</p>';
     try {
       var d = await api('/api/admin/scrape', { method: 'POST', body: { url: url } });
-      var images = (d.images || []).map(function (x) {
-        return { url: x.url, width: x.width, height: x.height, media: 'image', sel: true };
+      state.scrape = (d.images || []).map(function (x) {
+        return { url: x.url, width: x.width, height: x.height, sel: true };
       });
-      var videos = (d.videos || []).map(function (x) {
-        return { url: x.url, mime: x.mime, media: 'video', sel: true };
-      });
-      state.scrape = images.concat(videos);
       renderScrapeList();
     } catch (e) {
       box.innerHTML = '<p class="loading">' + esc(e.message) + '</p>';
@@ -923,20 +689,16 @@
     var box = document.getElementById('scrape-result');
     var head = document.getElementById('scrape-head');
     if (!state.scrape.length) {
-      box.innerHTML = '<p class="muted">没有找到可采集的图片或视频直链。部分网站使用加密流或需要登录，无法直接采集。</p>';
+      box.innerHTML = '<p class="muted">没有找到可采集的图片。部分网站使用加密资源或需要登录，无法直接采集。</p>';
       return;
     }
-    var videoCount = state.scrape.filter(function (x) { return x.media === 'video'; }).length;
-    var imageCount = state.scrape.length - videoCount;
-    head.textContent = '解析结果（图片 ' + imageCount + ' · 视频 ' + videoCount + '）';
+    head.textContent = '解析结果（图片 ' + state.scrape.length + '）';
     var cells = state.scrape.map(function (item, i) {
-      var name = (item.url.split('/').pop() || (item.media === 'video' ? '视频' : '图片')).split(/[?#]/)[0];
+      var name = (item.url.split('/').pop() || '图片').split(/[?#]/)[0];
       try { name = decodeURIComponent(name); } catch (e) {}
       return '<div class="photo-cell' + (item.sel ? ' sel' : '') + '" data-act="scrape-pick" data-idx="' + i + '" title="' + esc(name) + '">' +
-        (item.media === 'video'
-          ? '<span class="thumb" style="display:grid;place-items:center;background:#171719;color:#fff;font-size:12px">▶ 视频</span>'
-          : '<span class="thumb"><img src="' + esc(item.url) + '" loading="lazy" referrerpolicy="no-referrer" alt=""></span>') +
-        '<span class="pick"></span><span class="meta"><span>' + esc(name) + '</span><span>' + (item.media === 'video' ? '视频' : '图片') + '</span></span></div>';
+        '<span class="thumb"><img src="' + esc(item.url) + '" loading="lazy" referrerpolicy="no-referrer" alt=""></span>' +
+        '<span class="pick"></span><span class="meta"><span>' + esc(name) + '</span><span>图片</span></span></div>';
     }).join('');
     box.innerHTML =
       '<div class="toolbar"><button class="btn sm" data-act="scrape-all">全选</button>' +
@@ -949,46 +711,33 @@
 
   async function doScrapeImport() {
     var sel = state.scrape.filter(function (x) { return x.sel; });
-    if (!sel.length) { toast('请先选择图片或视频', true); return; }
+    if (!sel.length) { toast('请先选择图片', true); return; }
     var albumId = Number(document.getElementById('scrape-album').value);
     var mode = (document.querySelector('input[name="scrape-mode"]:checked') || {}).value || 'r2';
     var queue = document.getElementById('scrape-queue');
-    if (mode === 'link' && sel.some(function (x) { return x.media === 'video'; })) {
-      toast('视频不能使用外链模式，请选择频道群组或 R2', true);
-      return;
-    }
 
-    var tgSent = 0, tgDup = 0, tgFailed = 0;
     if (mode === 'tg') {
-      var imageItems = sel.filter(function (x) { return x.media !== 'video'; });
-      sel = sel.filter(function (x) { return x.media === 'video'; });
-      if (imageItems.length) {
-        var imageRow = document.createElement('div');
-        imageRow.className = 'qitem';
-        imageRow.innerHTML = '<span class="qname">发送 ' + imageItems.length + ' 张图片到频道…</span><span class="qbar"><i></i></span><span class="qstate">处理中</span>';
-        queue.appendChild(imageRow);
-        try {
-          var imageResult = await api('/api/admin/tg/send-urls', {
-            method: 'POST',
-            body: { albumId: albumId, urls: imageItems.map(function (x) { return x.url; }) }
-          });
-          tgSent = imageResult.sent || 0;
-          tgDup = imageResult.duplicated || 0;
-          tgFailed = imageResult.failed || 0;
-          imageRow.classList.add(tgFailed ? 'err' : 'ok');
-          imageRow.querySelector('.qbar i').style.width = '100%';
-          imageRow.querySelector('.qstate').textContent = tgFailed ? '部分失败' : '完成';
-        } catch (e) {
-          tgFailed = imageItems.length;
-          imageRow.classList.add('err');
-          imageRow.querySelector('.qbar i').style.width = '100%';
-          imageRow.querySelector('.qstate').textContent = '失败';
-        }
+      queue.innerHTML = '';
+      var row = document.createElement('div');
+      row.className = 'qitem';
+      row.innerHTML = '<span class="qname">发送 ' + sel.length + ' 张图片到频道…</span><span class="qbar"><i></i></span><span class="qstate">处理中</span>';
+      queue.appendChild(row);
+      try {
+        var sent = await api('/api/admin/tg/send-urls', {
+          method: 'POST',
+          body: { albumId: albumId, urls: sel.map(function (x) { return x.url; }) }
+        });
+        row.classList.add(sent.failed ? 'err' : 'ok');
+        row.querySelector('.qbar i').style.width = '100%';
+        row.querySelector('.qstate').textContent = sent.failed ? '部分失败' : '完成';
+        toast('已发送 ' + sent.sent + ' 张，重复 ' + sent.duplicated + (sent.failed ? '，失败 ' + sent.failed : ''));
+      } catch (e) {
+        row.classList.add('err');
+        row.querySelector('.qbar i').style.width = '100%';
+        row.querySelector('.qstate').textContent = '失败';
+        toast(e.message || '发送到 Telegram 失败', true);
       }
-      if (!sel.length) {
-        toast('图片已发送 ' + tgSent + ' 张，重复 ' + tgDup + (tgFailed ? '，失败 ' + tgFailed : ''));
-        return;
-      }
+      return;
     }
 
     if (mode === 'link') {
@@ -1003,8 +752,7 @@
         try {
           var rr = await fetch('/api/admin/proxy?url=' + encodeURIComponent(sel[i].url), { credentials: 'same-origin' });
           if (!rr.ok) throw new Error('下载失败');
-          var bb = await rr.blob();
-          var bmp = await createImageBitmap(bb);
+          var bmp = await createImageBitmap(await rr.blob());
           dims = { w: bmp.width, h: bmp.height };
           el.classList.add('ok');
           el.querySelector('.qstate').textContent = dims.w + '×' + dims.h;
@@ -1015,18 +763,17 @@
         el.querySelector('.qbar i').style.width = '100%';
         items.push({ url: sel[i].url, w: dims.w, h: dims.h });
       }
-      var d = await api('/api/admin/photos/link', { method: 'POST', body: { albumId: albumId, items: items } });
-      toast('已添加 ' + d.added + ' 张外链，跳过 ' + d.skipped);
+      var linked = await api('/api/admin/photos/link', { method: 'POST', body: { albumId: albumId, items: items } });
+      toast('已添加 ' + linked.added + ' 张外链，跳过 ' + linked.skipped);
       return;
     }
 
-    queue.innerHTML = mode === 'tg' ? queue.innerHTML : '';
+    queue.innerHTML = '';
     var ok = 0, dup = 0, fail = 0;
     var newIds = [];
     for (var i = 0; i < sel.length; i++) {
-      var item = sel[i];
-      var url = item.url;
-      var name = (url.split('/').pop() || (item.media === 'video' ? 'video' : 'photo')).split(/[?#]/)[0].slice(0, 60);
+      var url = sel[i].url;
+      var name = (url.split('/').pop() || 'photo').split(/[?#]/)[0].slice(0, 60);
       try { name = decodeURIComponent(name); } catch (e) {}
       var el = document.createElement('div');
       el.className = 'qitem';
@@ -1037,33 +784,19 @@
         var res = await fetch('/api/admin/proxy?url=' + encodeURIComponent(url), { credentials: 'same-origin' });
         if (!res.ok) throw new Error(res.status === 413 ? '文件超过大小限制' : '下载失败');
         var blob = await res.blob();
-        var file;
-        if (item.media === 'video') {
-          var mime = /^video\//i.test(blob.type || '') ? blob.type : item.mime || '';
-          var path = url.split(/[?#]/)[0].toLowerCase();
-          if (!/^video\//i.test(mime)) {
-            mime = /\.mp4$/.test(path) ? 'video/mp4' : /\.webm$/.test(path) ? 'video/webm' : /\.mov$/.test(path) ? 'video/quicktime' : /\.m4v$/.test(path) ? 'video/x-m4v' : '';
-          }
-          if (!/^video\/(mp4|webm|quicktime|x-m4v)(;|$)/i.test(mime)) throw new Error('无法识别或不支持的视频格式');
-          var ext = mime.indexOf('webm') > -1 ? '.webm' : mime.indexOf('quicktime') > -1 ? '.mov' : mime.indexOf('x-m4v') > -1 ? '.m4v' : '.mp4';
-          if (!/\.(mp4|webm|mov|m4v)$/i.test(name)) name += ext;
-          file = new File([blob], name, { type: mime });
-        } else {
-          if (!/^image\//.test(blob.type)) throw new Error('不是图片');
-          if (!/\.(jpe?g|png|webp|gif|avif)$/i.test(name)) name += '.jpg';
-          file = new File([blob], name, { type: blob.type });
-        }
+        if (!/^image\//.test(blob.type)) throw new Error('不是图片');
+        if (!/\.(jpe?g|png|webp|gif|avif)$/i.test(name)) name += '.jpg';
+        var file = new File([blob], name, { type: blob.type });
         var cropEl = document.getElementById('scrape-crop');
         state.cropPct = cropEl ? Number(cropEl.value) || 0 : 0;
         bar.style.width = '50%';
-        var uploadOptions = item.media === 'video' ? { store: mode === 'r2' ? 'r2' : '', videoHeight: 0 } : {};
-        var r = await uploadBlob(file, albumId, function (t) { el.querySelector('.qstate').textContent = t; }, uploadOptions);
+        var r = await uploadBlob(file, albumId, function (t) { el.querySelector('.qstate').textContent = t; }, {});
         bar.style.width = '100%';
         el.classList.add('ok');
         if (r.skipped) { dup++; el.querySelector('.qstate').textContent = '重复跳过'; }
         else {
           ok++;
-          if (r.id && item.media !== 'video') newIds.push(r.id);
+          if (r.id) newIds.push(r.id);
           el.querySelector('.qstate').textContent = '完成';
         }
       } catch (e) {
@@ -1082,11 +815,7 @@
         }
       } catch (e) { /* ignore */ }
     }
-    var summary = (mode === 'tg' ? '视频上传完成：成功 ' : '导入完成：成功 ') + ok;
-    if (mode === 'tg' && (tgSent || tgDup || tgFailed)) summary += '，图片发频道 ' + tgSent + ' 张';
-    if (dup || (mode === 'tg' && tgDup)) summary += '，重复 ' + (dup + (mode === 'tg' ? tgDup : 0));
-    if (fail || (mode === 'tg' && tgFailed)) summary += '，失败 ' + (fail + (mode === 'tg' ? tgFailed : 0));
-    toast(summary);
+    toast('导入完成：成功 ' + ok + (dup ? '，重复 ' + dup : '') + (fail ? '，失败 ' + fail : ''));
   }
 
   /* --------------------------------- 订单 --------------------------------- */
@@ -1153,16 +882,12 @@
     }).join('');
 
     view.innerHTML =
-      '<h2 class="pg">支付配置</h2><p class="pg-sub">这里设置付费内容的免费试看范围与收款方式</p>' +
+      '<h2 class="pg">支付配置</h2><p class="pg-sub">配置付费套集的收款方式</p>' +
 
       '<div class="card"><h3>付费设置</h3>' +
-      '<p class="muted">下面的支付宝 / 易支付 / HashPay 只要勾选「启用」并填好参数就会出现在前台付款按钮里，无需另外开总开关；类目价格在「壁纸分类」里改。</p>' +
-      '<div class="row" style="margin-top:12px">' +
-      '<label class="field" style="max-width:240px"><span>免费试看内容数（图片按张、视频按条）</span><input type="number" min="0" data-set="pay.freeCount" value="' + (p.freeCount || 0) + '"></label>' +
-      '<label class="field" style="max-width:240px"><span>每条付费视频免费试看（分钟）</span><input type="number" min="0" step="0.5" data-set="pay.videoFreeSeconds" value="' + (Number(p.videoFreeSeconds || 0) / 60) + '"></label>' +
-      '<label class="field" style="max-width:160px"><span>币种</span><input type="text" data-set="pay.currency" value="' + esc(p.currency || 'CNY') + '"></label>' +
+      '<p class="muted">访客可以浏览付费套集中的壁纸；点击下载时才会显示付款方式。下面的支付通道启用并配置后会出现在前台付款选项中，套集价格在「壁纸分类」里设置。</p>' +
+      '<label class="field" style="max-width:160px;margin-top:12px"><span>币种</span><input type="text" data-set="pay.currency" value="' + esc(p.currency || 'CNY') + '"></label>' +
       '</div>' +
-      '<p class="muted">类目价格在「壁纸分类」里设置，大于 0 即付费。免费内容数控制免费展示的图片/视频条数，视频时长单独按分钟控制；免费内容数填 0 表示不展示试看内容。</p></div>' +
 
       '<div class="card"><h3>支付宝（当面付 / 电脑 / 手机）</h3>' +
       '<label class="check"><input type="checkbox" data-set="pay.alipay.enabled"' + (a.enabled ? ' checked' : '') + '> 启用支付宝</label>' +
@@ -1268,7 +993,6 @@
       '<div class="stat"><b>' + d.albums + '</b><span>分类</span></div>' +
       '<div class="stat"><b>' + d.photos + '</b><span>壁纸记录</span></div>' +
       '<div class="stat"><b>' + d.orders + '</b><span>订单</span></div>' +
-      '<div class="stat"><b>' + d.videos + '</b><span>视频总数</span></div>' +
       '</div>' +
       '<p class="muted">备份包含类目、壁纸信息、订单与全部设置；图片文件本身本来就在 R2，不会因为备份/恢复而丢。</p></div>' +
 
@@ -1394,7 +1118,6 @@
       if (el.type === 'checkbox') val = el.checked;
       else if (el.type === 'number' || el.type === 'range') {
         val = Number(el.value);
-        if (el.getAttribute('data-set') === 'pay.videoFreeSeconds') val = Math.max(0, Math.round(val * 60));
       } else val = el.value;
       var o = patch;
       for (var i = 0; i < path.length - 1; i++) {
@@ -1802,16 +1525,6 @@
     } catch (err) {
       toast(err.message || '操作失败', true);
     }
-  });
-
-  /* 视频清晰度选「自定义」时露出输入框 */
-  function syncVideoCustom() {
-    var hEl = document.getElementById('up-video-h');
-    var wrap = document.getElementById('up-video-custom-wrap');
-    if (wrap && hEl) wrap.style.display = hEl.value === 'custom' ? '' : 'none';
-  }
-  document.addEventListener('change', function (e) {
-    if (e.target && e.target.id === 'up-video-h') syncVideoCustom();
   });
 
   /* 切类目 / 滑块数值联动 */
