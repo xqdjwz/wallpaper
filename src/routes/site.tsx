@@ -1,8 +1,8 @@
 import type { Hono } from 'hono';
 import type { Album, Env, Photo } from '../types';
 import { getSettings, type SiteSettings } from '../settings';
-import { getBuyerToken } from '../auth';
-import { HomePage, type HomeAlbum } from '../pages/home';
+import { ensureBuyerToken, getBuyerToken } from '../auth';
+import { HomePage, type CatAlbum, type WallCard } from '../pages/home';
 import { AlbumPage, PaywallPage } from '../pages/album';
 import { AboutPage } from '../pages/about';
 import { alipayEnabled } from '../pay/alipay';
@@ -101,49 +101,86 @@ function filenameFor(p: Photo, mime: string): string {
 }
 
 export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
-  app.get('/', async (c) => {
+  /** 某个类目下全部可见壁纸（首页网格用），按 album.category 匹配 */
+  async function categoryWalls(
+    env: Env,
+    cat: 'mobile' | 'desktop',
+    keyword: string,
+    page: number,
+    pageSize: number,
+    freeCount: number,
+  ): Promise<{ album: CatAlbum | null; walls: WallCard[]; total: number }> {
+    const album = await env.DB.prepare(
+      `SELECT a.*,
+         (SELECT p.id FROM photos p WHERE p.album_id = a.id AND p.visible = 1 ORDER BY p.sort, p.id LIMIT 1) AS cover_id,
+         (SELECT p.media FROM photos p WHERE p.album_id = a.id AND p.visible = 1 ORDER BY p.sort, p.id LIMIT 1) AS cover_media,
+         (SELECT p.created_at FROM photos p WHERE p.album_id = a.id AND p.visible = 1 ORDER BY p.sort, p.id LIMIT 1) AS cover_created_at,
+         a.views AS total_views,
+         (SELECT COUNT(*) FROM photos p WHERE p.album_id = a.id AND p.visible = 1) AS photo_count
+       FROM albums a
+       WHERE a.visible = 1 AND a.category = ?
+       ORDER BY a.sort, a.id LIMIT 1`,
+    )
+      .bind(cat)
+      .first<CatAlbum>();
+    if (!album) return { album: null, walls: [], total: 0 };
+
+    // 付费且未解锁：只给免费试看的张数
+    let locked = false;
+    if (album.price > 0) locked = true; // 首页只展示预览，解锁状态由详情页判断
+
+    const where = keyword ? "AND (p.title LIKE ? OR p.seq LIKE ?)" : '';
+    const args = keyword ? [`%${keyword}%`, `%${keyword}%`] : [];
+    const totalRow = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM photos p WHERE p.album_id = ? AND p.visible = 1 ${where}`,
+    )
+      .bind(album.id, ...args)
+      .first<{ n: number }>();
+    const total = totalRow?.n ?? 0;
+    const limit = locked ? Math.min(total, Math.max(0, freeCount)) : pageSize;
+    const offset = locked ? 0 : (page - 1) * pageSize;
+    const { results } = await env.DB.prepare(
+      `SELECT p.*, ? AS album_slug, ? AS album_title, ? AS album_price
+       FROM photos p WHERE p.album_id = ? AND p.visible = 1 ${where}
+       ORDER BY p.sort, p.id LIMIT ? OFFSET ?`,
+    )
+      .bind(album.slug, album.title, album.price, album.id, ...args, limit, offset)
+      .all<WallCard>();
+    return { album, walls: results ?? [], total };
+  }
+
+  async function renderCategory(c: any, cat: 'mobile' | 'desktop') {
     const settings = await getSettings(c.env);
     const q = (c.req.query('q') || '').trim().slice(0, 60);
     const page = Math.max(1, Number(c.req.query('page') || 1) || 1);
-    const all = (await albumCovers(c.env, q)) as HomeAlbum[];
-    const size = settings.paging.albumPageSize || 0;
-    const totalPages = size > 0 ? Math.max(1, Math.ceil(all.length / size)) : 1;
-    const current = Math.min(page, totalPages);
-    const albums = size > 0 ? all.slice((current - 1) * size, current * size) : all;
-
-    // 首页每个类目直接铺开前 12 张壁纸预览（付费未解锁类目只给免费试看的张数）
-    const previews: Record<number, Photo[]> = {};
+    const size = settings.paging.photoPageSize > 0 ? settings.paging.photoPageSize : 24;
     const freeCount = Math.max(0, settings.pay.freeCount || 0);
-    const albumsWithPhotos = albums.filter((a) => (a.price > 0 ? freeCount : 1) > 0 && (a.photo_count ?? 0) > 0);
-    const previewLists = await Promise.all(
-      albumsWithPhotos.map((a) =>
-        c.env.DB.prepare('SELECT * FROM photos WHERE album_id = ? AND visible = 1 ORDER BY sort, id LIMIT ?')
-          .bind(a.id, a.price > 0 ? freeCount : 12)
-          .all<Photo>()
-          .then((r) => r.results ?? []),
-      ),
-    );
-    albumsWithPhotos.forEach((a, i) => {
-      previews[a.id] = previewLists[i];
-    });
-
+    const { album, walls, total } = await categoryWalls(c.env, cat, q, page, size, freeCount);
+    const totalPages = Math.max(1, Math.ceil(total / size));
+    const current = Math.min(page, totalPages);
     return c.html(
       doc(
         HomePage({
           settings,
-          albums,
-          previews,
+          cat,
+          album,
+          walls,
           q,
           page: current,
           totalPages,
-          total: all.length,
+          total,
         }),
       ),
       200,
       { 'cache-control': q ? 'no-store' : 'public, max-age=30' },
     );
-  });
+  }
 
+  /* 首页 = 手机壁纸；电脑壁纸在 /desktop；置顶菜单栏切换，不再上下堆两个类目 */
+  app.get('/', (c) => renderCategory(c, 'mobile'));
+  app.get('/desktop', (c) => renderCategory(c, 'desktop'));
+
+  /* 壁纸详情页：/a/:slug?w=<photoId>（仿截图布局） */
   app.get('/a/:slug', async (c) => {
     const slug = c.req.param('slug');
     const settings = await getSettings(c.env);
@@ -198,6 +235,16 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
       photos = all.slice((currentPage - 1) * pageSize, currentPage * pageSize);
     }
 
+    const activeId = Number(c.req.query('w') || 0) || null;
+    const buyer = getBuyerToken(c);
+    let faved = false;
+    if (buyer && activeId) {
+      const f = await c.env.DB.prepare('SELECT 1 AS ok FROM favorites WHERE photo_id = ? AND buyer = ?')
+        .bind(activeId, buyer)
+        .first<{ ok: number }>();
+      faved = !!f;
+    }
+
     const siblings = await albumCovers(c.env);
     const idx = siblings.findIndex((a) => a.id === album.id);
     const prev = idx > 0 ? siblings[idx - 1] : null;
@@ -216,11 +263,49 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
           totalPages,
           locked,
           channels: payChannels(settings),
+          activeId,
+          faved,
         }),
       ),
       200,
       { 'cache-control': 'no-cache' },
     );
+  });
+
+  /* 下载计数：点下载按钮时上报 */
+  app.post('/api/d/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isFinite(id)) return c.json({ ok: false }, 400);
+    await c.env.DB.prepare('UPDATE photos SET downloads = downloads + 1 WHERE id = ?').bind(id).run();
+    return c.json({ ok: true });
+  });
+
+  /* 收藏 / 取消收藏：按浏览器令牌去重，返回最新收藏数 */
+  app.post('/api/fav/:id', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isFinite(id)) return c.json({ error: 'bad id' }, 400);
+    const p = await c.env.DB.prepare('SELECT id FROM photos WHERE id = ?').bind(id).first<{ id: number }>();
+    if (!p) return c.json({ error: '壁纸不存在' }, 404);
+    const buyer = ensureBuyerToken(c);
+    const exist = await c.env.DB.prepare('SELECT 1 AS ok FROM favorites WHERE photo_id = ? AND buyer = ?')
+      .bind(id, buyer)
+      .first<{ ok: number }>();
+    let faved: boolean;
+    if (exist) {
+      await c.env.DB.batch([
+        c.env.DB.prepare('DELETE FROM favorites WHERE photo_id = ? AND buyer = ?').bind(id, buyer),
+        c.env.DB.prepare('UPDATE photos SET favs = MAX(0, favs - 1) WHERE id = ?').bind(id),
+      ]);
+      faved = false;
+    } else {
+      await c.env.DB.batch([
+        c.env.DB.prepare('INSERT OR IGNORE INTO favorites (photo_id, buyer, created_at) VALUES (?, ?, ?)').bind(id, buyer, Math.floor(Date.now() / 1000)),
+        c.env.DB.prepare('UPDATE photos SET favs = favs + 1 WHERE id = ?').bind(id),
+      ]);
+      faved = true;
+    }
+    const row = await c.env.DB.prepare('SELECT favs FROM photos WHERE id = ?').bind(id).first<{ favs: number }>();
+    return c.json({ ok: true, faved, favs: row?.favs ?? 0 });
   });
 
   /* 浏览量上报（首页卡片显示的就是它） */
@@ -410,6 +495,7 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
     const albums = await albumCovers(c.env);
     const urls = [
       `<url><loc>${origin}/</loc><changefreq>daily</changefreq></url>`,
+      `<url><loc>${origin}/desktop</loc><changefreq>daily</changefreq></url>`,
       ...albums.map((a) => `<url><loc>${origin}/a/${a.slug}</loc><changefreq>weekly</changefreq></url>`),
     ];
     return c.body(

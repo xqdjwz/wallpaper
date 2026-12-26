@@ -1,4 +1,5 @@
 import type { SiteSettings } from '../settings';
+import type { Orientation } from '../view';
 
 export interface Meta {
   title: string;
@@ -7,9 +8,10 @@ export interface Meta {
   bodyClass?: string;
   css?: string;
   head?: string;
+  cat?: Orientation;
 }
 
-export const ASSET_V = '2';
+export const ASSET_V = '3';
 
 export function doc(node: unknown): string {
   return '<!DOCTYPE html>' + String(node);
@@ -58,17 +60,44 @@ export function SiteHead(props: { settings: SiteSettings; meta: Meta }) {
   );
 }
 
-export function SiteHeader(props: { settings: SiteSettings }) {
-  const { settings } = props;
+/** 置顶菜单栏：手机壁纸 / 电脑壁纸 两个类目入口（当前类目高亮）+ 搜索 */
+export function SiteHeader(props: { settings: SiteSettings; cat?: Orientation }) {
+  const { settings, cat } = props;
   return (
     <header class="site-head">
       <a class="brand" href="/" aria-label={settings.siteName}>
         <Mark settings={settings} />
         <span class="brand-name">{settings.siteName}</span>
       </a>
+
+      <nav class="cat-nav" aria-label="壁纸类目">
+        <a class={`cat-nav-link${cat === 'mobile' ? ' on' : ''}`} href="/" aria-current={cat === 'mobile' ? 'page' : undefined}>
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <rect x="7.5" y="2.8" width="9" height="18.4" rx="2.4" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <path d="M10.6 5.4h2.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" />
+          </svg>
+          手机壁纸
+        </a>
+        <a class={`cat-nav-link${cat === 'desktop' ? ' on' : ''}`} href="/desktop" aria-current={cat === 'desktop' ? 'page' : undefined}>
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+            <rect x="2.6" y="4.6" width="18.8" height="12" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.6" />
+            <path d="M8.6 20h6.8M12 16.6V20" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          电脑壁纸
+        </a>
+      </nav>
+
       <nav class="site-nav">
-        <a href="/#cat-mobile">手机壁纸</a>
-        <a href="/#cat-desktop">电脑壁纸</a>
+        <form class="head-search" method="get" action="/" role="search">
+          <input
+            class="head-search-input"
+            type="search"
+            name="q"
+            placeholder="搜索壁纸"
+            aria-label="搜索壁纸"
+            autocomplete="off"
+          />
+        </form>
         <a href="/about">关于我们</a>
       </nav>
     </header>
@@ -80,6 +109,7 @@ export function SiteFooter(props: { settings: SiteSettings }) {
     props.settings.footer || `© ${new Date().getFullYear()} ${props.settings.siteName}`;
   return (
     <footer class="site-foot">
+      <span class="foot-line"></span>
       <span>{text}</span>
     </footer>
   );
@@ -140,7 +170,7 @@ export function Shell(props: { settings: SiteSettings; meta: Meta; children?: un
     <html lang="zh-CN">
       <SiteHead settings={props.settings} meta={props.meta} />
       <body class={props.meta.bodyClass ?? ''}>
-        <SiteHeader settings={props.settings} />
+        <SiteHeader settings={props.settings} cat={props.meta.cat} />
         {props.children}
         <SiteFooter settings={props.settings} />
         {props.dock === false ? null : <SideDock />}

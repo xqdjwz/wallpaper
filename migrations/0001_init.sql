@@ -93,3 +93,12 @@ CREATE TABLE IF NOT EXISTS views_daily (
   count    INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, album_id)
 );
+
+-- 收藏记录（按浏览器令牌去重，取消收藏时删除）
+CREATE TABLE IF NOT EXISTS favorites (
+  photo_id   INTEGER NOT NULL,
+  buyer      TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (photo_id, buyer)
+);
+CREATE INDEX IF NOT EXISTS idx_favorites_buyer ON favorites(buyer, created_at DESC);

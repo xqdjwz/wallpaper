@@ -21,8 +21,8 @@ export function AboutPage(props: { settings: SiteSettings }) {
         <section class="about-card">
           <h2 class="about-sub">关于本站</h2>
           <p>
-            这里收录手机壁纸与电脑壁纸两大类高清图片，全部按原比例完整显示，不会裁切，也不会在上下留黑边。
-            点每张壁纸右下角的下载按钮即可保存原图。
+            这里收录手机壁纸与电脑壁纸两大类高清图片，顶部菜单栏一键切换两个类目。
+            每张壁纸都有详情页：大图预览、分类 / 分辨率 / 大小 / 发布时间 / 下载量 / 收藏量一目了然，点「下载」即可保存原图。
           </p>
           <h2 class="about-sub">浏览与下载</h2>
           <p>
@@ -34,7 +34,10 @@ export function AboutPage(props: { settings: SiteSettings }) {
 
         <div class="about-actions">
           <a class="btn ghost" href="/">
-            浏览壁纸
+            手机壁纸
+          </a>
+          <a class="btn ghost" href="/desktop" style="margin-left:10px">
+            电脑壁纸
           </a>
         </div>
       </main>

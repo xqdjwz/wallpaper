@@ -43,6 +43,8 @@ export interface Photo {
   tg_msg: number | null;
   tg_file: string | null;
   views: number;
+  downloads: number;
+  favs: number;
   sort: number;
   seq: number;
   visible: number;
