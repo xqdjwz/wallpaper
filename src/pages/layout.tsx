@@ -9,7 +9,7 @@ export interface Meta {
   head?: string;
 }
 
-export const ASSET_V = '1';
+export const ASSET_V = '2';
 
 export function doc(node: unknown): string {
   return '<!DOCTYPE html>' + String(node);

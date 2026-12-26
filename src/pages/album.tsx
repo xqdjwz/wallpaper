@@ -89,6 +89,17 @@ export function AlbumPage(props: {
 
   const pageHref = (p: number) => (p <= 1 ? `/a/${album.slug}` : `/a/${album.slug}?page=${p}`);
 
+  // 动态壁纸：滑到跟前才播放，离开就暂停，省流量也不会同时解码一堆视频
+  const videoScript =
+    `<script>(function(){` +
+    `var vs=[].slice.call(document.querySelectorAll('video[data-live]'));if(!vs.length)return;` +
+    `if(!('IntersectionObserver' in window)){vs.forEach(function(v){v.play().catch(function(){});});return;}` +
+    `var io=new IntersectionObserver(function(entries){entries.forEach(function(en){` +
+    `var v=en.target;if(en.isIntersecting){var p=v.play();if(p&&p.catch)p.catch(function(){});}else{v.pause();}` +
+    `});},{rootMargin:'200px 0px',threshold:0.15});` +
+    `vs.forEach(function(v){io.observe(v);});` +
+    `})();</script>`;
+
   return (
     <html lang="zh-CN">
       <head>
@@ -164,21 +175,41 @@ export function AlbumPage(props: {
               const h = p.h || (dir === 'desktop' ? 2160 : 2532);
               const src = imgPath(p);
               const name = photoName(album.title, p.seq, i + 1);
+              const isVideo = p.media === 'video';
               return (
                 <figure class="shot" id={`p${p.id}`}>
                   <div class="shot-photo" style={`--ar:${(w / h).toFixed(4)}`}>
-                    <img
-                      class="shot-img"
-                      src={src}
-                      alt={name}
-                      title={name}
-                      width={w}
-                      height={h}
-                      loading={i === 0 || !settings.lazy ? 'eager' : 'lazy'}
-                      decoding="async"
-                      fetchpriority={i === 0 ? 'high' : 'auto'}
-                      draggable="false"
-                    />
+                    {isVideo ? (
+                      <video
+                        class="shot-video"
+                        src={src}
+                        poster={`/p/${p.id}/${p.created_at}`}
+                        autoplay
+                        loop
+                        muted={false}
+                        playsinline
+                        controls
+                        preload={i === 0 ? 'auto' : 'metadata'}
+                        controlslist="nodownload"
+                        disablepictureinpicture
+                        title={name}
+                        data-live="1"
+                      ></video>
+                    ) : (
+                      <img
+                        class="shot-img"
+                        src={src}
+                        alt={name}
+                        title={name}
+                        width={w}
+                        height={h}
+                        loading={i === 0 || !settings.lazy ? 'eager' : 'lazy'}
+                        decoding="async"
+                        fetchpriority={i === 0 ? 'high' : 'auto'}
+                        draggable="false"
+                      />
+                    )}
+                    {isVideo ? <span class="shot-badge">动态壁纸</span> : null}
                     <a class="shot-dl" href={downloadPath(p)} download title="下载壁纸" aria-label="下载壁纸">
                       <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
                         <path
@@ -196,6 +227,14 @@ export function AlbumPage(props: {
                     ) : null}
                   </div>
                   {p.title ? <figcaption class="shot-caption">{p.title}</figcaption> : null}
+                  {isVideo ? (
+                    <div class="shot-tip">
+                      <span>动态壁纸 · 可长按或点右上角按钮保存视频</span>
+                      <a class="shot-tip-link" href={downloadPath(p)} download>
+                        下载视频
+                      </a>
+                    </div>
+                  ) : null}
                 </figure>
               );
             })
@@ -285,7 +324,7 @@ export function AlbumPage(props: {
 
         <div
           dangerouslySetInnerHTML={{
-            __html: headScript + dockScript + (settings.antiCopy.enabled ? antiCopyScript : ''),
+            __html: headScript + dockScript + videoScript + (settings.antiCopy.enabled ? antiCopyScript : ''),
           }}
         />
       </body>

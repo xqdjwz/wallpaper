@@ -58,7 +58,7 @@ export function epayVerify(publicKeyIgnored: null, params: Record<string, string
 
 export function epayEnabled(s: SiteSettings): boolean {
   const e = s.pay.epay;
-  return !!(s.pay.enabled && e.enabled && e.url && e.pid && e.key);
+  return !!(e.enabled && e.url && e.pid && e.key);
 }
 
 /** 易支付可选的付款方式 */

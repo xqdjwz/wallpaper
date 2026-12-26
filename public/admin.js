@@ -193,6 +193,23 @@
     var srcW = img.width || img.naturalWidth;
     var srcH = img.height || img.naturalHeight;
 
+    // 动图（GIF / 动画 WebP）走 canvas 会变成静态图，所以原样直传，保证还是动的
+    if (/^image\/(gif|webp)$/i.test(blob.type || '') && Number(blob.size) > 0) {
+      var keepAnim = await (function () {
+        if (!/^image\/webp$/i.test(blob.type || '')) return false;
+        // WebP 只有带 ANIM 块才是动图
+        return blob.slice(12, 16).arrayBuffer().then(function (b) {
+          var tag = String.fromCharCode.apply(null, new Uint8Array(b));
+          return tag === 'VP8X' ? blob.slice(20, 21).arrayBuffer().then(function (f) {
+            return (new Uint8Array(f)[0] & 0x02) !== 0;
+          }) : false;
+        });
+      })();
+      if (/^image\/gif$/i.test(blob.type || '') || keepAnim) {
+        return { blob: blob, w: srcW, h: srcH, mime: blob.type, raw: true };
+      }
+    }
+
     // 裁边：按百分比从四边各切掉一点，用来去掉贴在边缘的水印
     var crop = Math.max(0, Math.min(30, Number(opt.crop) || 0));
     var sx = 0, sy = 0, sw = srcW, sh = srcH;
@@ -684,28 +701,33 @@
     var s = state.settings;
 
     view.innerHTML =
-      '<h2 class="pg">批量上传壁纸</h2><p class="pg-sub">一次拖几十张进来；壁纸按原比例保存，方向自动判断，图片可按设置压缩</p>' +
+      '<h2 class="pg">上传壁纸</h2><p class="pg-sub">静态壁纸（jpg / png / webp / avif）和动态壁纸（mp4 / webm / mov）都可以上传</p>' +
       '<div class="card"><div class="row" style="margin-bottom:14px">' +
       '<label class="field" style="max-width:240px"><span>上传到类目</span><select id="up-album">' + albumOptions(sel, false) + '</select></label>' +
-      '<label class="field" style="max-width:220px"><span>按图片方向自动归类</span><select id="up-auto">' +
-      '<option value="1" selected>是：竖图存手机类目、横图存电脑类目</option>' +
+      '<label class="field" style="max-width:240px"><span>按壁纸方向自动归类</span><select id="up-auto">' +
+      '<option value="1" selected>是：竖屏存手机类目、横屏存电脑类目</option>' +
       '<option value="0">否：全部存到上面选的类目</option>' +
       '</select></label>' +
-      '<label class="check"><input type="checkbox" id="up-compress"' + (s.compress.enabled ? ' checked' : '') + '> 压缩（' + esc(s.compress.format) + ' / q' + s.compress.quality + '）</label>' +
-      '<label class="check"><input type="checkbox" id="up-watermark"' + (s.watermark.enabled ? ' checked' : '') + '> 水印「' + esc(s.watermark.text) + '」</label>' +
+      '<label class="check"><input type="checkbox" id="up-compress"' + (s.compress.enabled ? ' checked' : '') + '> 图片压缩（' + esc(s.compress.format) + ' / q' + s.compress.quality + '）</label>' +
+      '<label class="check"><input type="checkbox" id="up-watermark"' + (s.watermark.enabled ? ' checked' : '') + '> 图片水印「' + esc(s.watermark.text) + '」</label>' +
       '</div>' +
       '<div class="row" style="margin-bottom:12px">' +
-      '<label class="field" style="max-width:270px"><span>存储去向</span><select id="up-store">' +
-      '<option value="auto">图片存 R2（推荐，最快最稳）</option>' +
-      '<option value="tg">同时备份一份到频道群组</option>' +
+      '<label class="field" style="max-width:300px"><span>动态壁纸压缩</span><select id="up-video-h">' +
+      '<option value="0" selected>原片上传（最清晰，推荐）</option>' +
+      '<option value="1080">压到 1080p</option>' +
+      '<option value="720">压到 720p</option>' +
       '</select></label>' +
+      '<label class="check"><input type="checkbox" id="up-tg-backup"' + (s.tg.backupOnUpload && s.tg.token ? ' checked' : '') + '> 上传后同时备份到 Telegram 频道（可选）</label>' +
       '</div>' +
-      '<div class="drop" id="dropzone"><b>把壁纸拖到这里，或点击选择文件</b><br>支持 jpg / png / webp / avif，单张 ≤ 25MB</div>' +
-      '<input type="file" id="file-input" accept="image/*" multiple hidden>' +
+      '<div class="drop" id="dropzone"><b>把壁纸拖到这里，或点击选择文件</b><br>静态图 jpg / png / webp / avif ≤ 25MB；动态壁纸 mp4 / webm / mov ≤ 100MB</div>' +
+      '<input type="file" id="file-input" accept="image/*,video/mp4,video/webm,video/quicktime,video/x-m4v" multiple hidden>' +
       '<div class="queue" id="queue"></div>' +
-      '<p class="bullets" style="margin-top:14px"><li>壁纸按内容哈希去重，重复的会标「重复」跳过。</li>' +
-      '<li>竖图（高 > 宽）自动进手机壁纸类目，横图自动进电脑壁纸类目；同名类目不存在时会自动创建。</li>' +
-      '<li>压缩会改变清晰度，追求原画质可以在「站点设置」里关掉压缩。</li></p>' +
+      '<p class="bullets" style="margin-top:14px">' +
+      '<li>静态壁纸按内容哈希去重，重复的会标「重复」跳过；动态壁纸按原文件哈希去重。</li>' +
+      '<li>竖屏（高 > 宽）自动进「手机壁纸」，横屏自动进「电脑壁纸」；类目不存在时会自动创建。</li>' +
+      '<li>动态壁纸直接存 R2（网站用视频播放，支持拖动进度、静音/有声），上传时自动截一帧做封面。</li>' +
+      '<li>动态壁纸不加水印、不做压缩（除非你在上面选了压缩）；想保原画质就保持「原片上传」。</li>' +
+      '<li>动态壁纸超过 100MB 会被拒绝，可用剪辑软件压小一点再传。</li></p>' +
       '</div>';
 
     var dz = document.getElementById('dropzone');
@@ -723,7 +745,7 @@
     });
     dz.addEventListener('drop', function (e) {
       var files = Array.prototype.slice.call(e.dataTransfer.files).filter(function (f) {
-        return /^image\//.test(f.type);
+        return /^image\//.test(f.type) || /^video\//.test(f.type);
       });
       if (files.length) handleFiles(files);
     });
@@ -767,6 +789,10 @@
     var savedWm = overlay.watermark.enabled;
     overlay.compress.enabled = document.getElementById('up-compress').checked;
     overlay.watermark.enabled = document.getElementById('up-watermark').checked;
+    var vhEl = document.getElementById('up-video-h');
+    var videoHeight = vhEl ? Number(vhEl.value) || 0 : 0;
+    var tgBackupEl = document.getElementById('up-tg-backup');
+    var tgBackup = !!(tgBackupEl && tgBackupEl.checked);
 
     var queue = document.getElementById('queue');
     var list = files.map(function (f) {
@@ -783,16 +809,17 @@
       var item = list[i];
       item.bar.style.width = '15%';
       try {
+        var isVid = /^video\//.test(item.file.type || '');
         var targetAlbum = albumId;
         if (autoRoute && cats) {
-          var dims = await imageSizeOf(item.file);
+          var dims = isVid ? await videoMeta(item.file) : await imageSizeOf(item.file);
           targetAlbum = dims && dims.w > dims.h ? cats.desktop : cats.mobile;
         }
         var r = await uploadBlob(
           item.file,
           targetAlbum,
           function (t) { item.stateEl.textContent = t; },
-          { store: storeMode === 'tg' ? 'tg' : '' }
+          { videoHeight: isVid ? videoHeight : 0, toTelegram: tgBackup }
         );
         if (r.skipped) {
           dup++;
@@ -830,7 +857,7 @@
       } catch (e) { /* 频道发送失败不影响上传结果 */ }
     }
 
-    toast('上传完成：成功 ' + ok + '，重复 ' + dup + (fail ? '，失败 ' + fail : ''));
+    toast('上传完成：成功 ' + ok + ' 张，重复 ' + dup + (fail ? '，失败 ' + fail : ''));
     state.photoAlbum = albumId;
     state.photoPage = 1;
   }
@@ -1117,8 +1144,8 @@
     view.innerHTML =
       '<h2 class="pg">支付配置</h2><p class="pg-sub">这里设置付费内容的免费试看范围与收款方式</p>' +
 
-      '<div class="card"><h3>总开关</h3>' +
-      '<label class="check"><input type="checkbox" data-set="pay.enabled"' + (p.enabled ? ' checked' : '') + '> 启用付费类目</label>' +
+      '<div class="card"><h3>付费设置</h3>' +
+      '<p class="muted">下面的支付宝 / 易支付 / HashPay 只要勾选「启用」并填好参数就会出现在前台付款按钮里，无需另外开总开关；类目价格在「壁纸分类」里改。</p>' +
       '<div class="row" style="margin-top:12px">' +
       '<label class="field" style="max-width:240px"><span>免费试看内容数（图片按张、视频按条）</span><input type="number" min="0" data-set="pay.freeCount" value="' + (p.freeCount || 0) + '"></label>' +
       '<label class="field" style="max-width:240px"><span>每条付费视频免费试看（分钟）</span><input type="number" min="0" step="0.5" data-set="pay.videoFreeSeconds" value="' + (Number(p.videoFreeSeconds || 0) / 60) + '"></label>' +

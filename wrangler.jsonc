@@ -28,11 +28,6 @@
     }
   ],
 
-  // 定时任务：每 6 小时与 Telegram 核对一次，Telegram 侧文件被删则同步删除网站壁纸
-  "triggers": {
-    "crons": ["0 */6 * * *"]
-  },
-
   "observability": {
     "enabled": true
   }

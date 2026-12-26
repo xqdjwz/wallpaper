@@ -283,6 +283,7 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
       headers.set('cache-control', cacheControl);
       headers.set('x-content-type-options', 'nosniff');
       headers.set('content-disposition', download ? `attachment; filename="${filenameFor(p, mime)}"` : 'inline');
+      headers.set('accept-ranges', 'bytes');
       if (etag) headers.set('etag', etag);
       return headers;
     };
@@ -316,14 +317,53 @@ export function registerSiteRoutes(app: Hono<{ Bindings: Env }>) {
       return new Response(dl.bytes, { headers: outHeaders(responseMime || p.mime || 'image/jpeg') });
     }
 
-    const obj = await env.BUCKET.get(key);
+    // 视频 / 动态壁纸需要 Range 才能拖动进度与在 iOS 上播放
+    const range = c.req.header('range');
+    const obj = await env.BUCKET.get(key, range ? { range: c.req.raw.headers } : undefined);
     if (!obj) return c.notFound();
     const objMime = obj.httpMetadata?.contentType || '';
     const mime = /^application\/octet-stream(?:;|$)/i.test(objMime)
       ? p.mime || mimeFromKey(key)
       : objMime || p.mime || mimeFromKey(key);
-    return new Response(obj.body, { headers: outHeaders(mime, obj.httpEtag) });
+    const headers = outHeaders(mime, obj.httpEtag);
+    const r = obj as R2ObjectBody & { range?: { offset?: number; length?: number } };
+    if (r.range && typeof r.range.offset === 'number') {
+      const start = r.range.offset;
+      const len = r.range.length ?? 0;
+      const total = (obj as any).size ?? 0;
+      if (total) {
+        headers.set('content-range', `bytes ${start}-${start + len - 1}/${total}`);
+        headers.set('content-length', String(len));
+        return new Response(r.body, { status: 206, headers });
+      }
+    }
+    return new Response(obj.body, { headers });
   }
+
+  /* 动态壁纸封面帧：/p/:id/:token */
+  app.get('/p/:id/:token?', async (c) => {
+    const id = Number(c.req.param('id'));
+    if (!Number.isFinite(id)) return c.notFound();
+    const p = await c.env.DB.prepare('SELECT poster_key, media FROM photos WHERE id = ?')
+      .bind(id)
+      .first<{ poster_key: string | null; media: string }>();
+    if (!p || p.media !== 'video') return c.notFound();
+    const headers = new Headers({
+      'cache-control': 'public, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+    });
+    const obj = p.poster_key ? await c.env.BUCKET.get(p.poster_key) : null;
+    if (!obj) {
+      headers.set('content-type', 'image/svg+xml; charset=utf-8');
+      return new Response(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="640" height="360" fill="#101218"/><circle cx="320" cy="180" r="42" fill="#6ea8ff"/><path d="M308 157v46l40-23z" fill="#08090c"/></svg>',
+        { headers },
+      );
+    }
+    obj.writeHttpMetadata(headers);
+    headers.set('content-type', 'image/jpeg');
+    return new Response(obj.body, { headers });
+  });
 
   /* 页面里显示的壁纸：/i/:id/:token */
   app.get('/i/:id/:token?', (c) => serveImage(c, Number(c.req.param('id')), c.req.param('token'), false));

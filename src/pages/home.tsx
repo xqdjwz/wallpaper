@@ -1,7 +1,7 @@
 import type { Album, Photo } from '../types';
 import type { SiteSettings } from '../settings';
 import { Shell } from './layout';
-import { fmtDate, fmtViews, imgPath, money, orientationOf, photoName } from '../view';
+import { fmtDate, fmtViews, imgPath, money, orientationOf, photoName, posterPath } from '../view';
 
 export interface HomeAlbum extends Album {
   cover_id: number | null;
@@ -137,15 +137,30 @@ export function HomePage(props: {
                             href={`/a/${encodeURIComponent(a.slug)}#p${p.id}`}
                             title={`${p.title || photoName(a.title, p.seq, i + 1)}${p.w && p.h ? ` · ${p.w}×${p.h}` : ''}`}
                           >
-                            <img
-                              src={imgPath(p)}
-                              alt={p.title || photoName(a.title, p.seq, i + 1)}
-                              width={p.w || undefined}
-                              height={p.h || undefined}
-                              loading={settings.lazy && i > 5 ? 'lazy' : 'eager'}
-                              decoding="async"
-                              draggable="false"
-                            />
+                            {p.media === 'video' ? (
+                              <>
+                                <img
+                                  src={posterPath(p)}
+                                  alt={p.title || photoName(a.title, p.seq, i + 1)}
+                                  width={p.w || undefined}
+                                  height={p.h || undefined}
+                                  loading={settings.lazy && i > 5 ? 'lazy' : 'eager'}
+                                  decoding="async"
+                                  draggable="false"
+                                />
+                                <span class="wall-live">动态</span>
+                              </>
+                            ) : (
+                              <img
+                                src={imgPath(p)}
+                                alt={p.title || photoName(a.title, p.seq, i + 1)}
+                                width={p.w || undefined}
+                                height={p.h || undefined}
+                                loading={settings.lazy && i > 5 ? 'lazy' : 'eager'}
+                                decoding="async"
+                                draggable="false"
+                              />
+                            )}
                           </a>
                         ))}
                         {more ? (

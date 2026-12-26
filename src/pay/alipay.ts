@@ -68,6 +68,48 @@ export async function alipayPrecreate(
   return { ok: true, qrCode: resp.qr_code };
 }
 
+/** 主动查单：异步通知没到或被墙时用它兜底确认支付结果（未扫码时支付宝返回 ACQ.TRADE_NOT_EXIST，按未支付处理） */
+export async function alipayQuery(
+  cfg: AlipayConfig,
+  outTradeNo: string,
+): Promise<{ ok: boolean; paid?: boolean; tradeNo?: string | null; error?: string }> {
+  const params: Record<string, string> = {
+    app_id: cfg.appId,
+    method: 'alipay.trade.query',
+    format: 'JSON',
+    charset: 'utf-8',
+    sign_type: 'RSA2',
+    timestamp: beijingTimestamp(),
+    version: '1.0',
+    biz_content: JSON.stringify({ out_trade_no: outTradeNo }),
+  };
+  try {
+    params.sign = await rsaSignB64(cfg.privateKey, sortedQuery(params, ['sign']));
+  } catch (e: any) {
+    return { ok: false, error: '私钥格式错误：' + (e?.message ?? e) };
+  }
+  const res = await fetch(cfg.gateway, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded;charset=utf-8' },
+    body: new URLSearchParams(params).toString(),
+  });
+  const text = await res.text();
+  let data: any;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, error: '网关返回非 JSON：' + text.slice(0, 200) };
+  }
+  const resp = data.alipay_trade_query_response;
+  if (!resp) return { ok: false, error: '网关返回缺少响应体：' + text.slice(0, 200) };
+  if (resp.code !== '10000') {
+    if (resp.sub_code === 'ACQ.TRADE_NOT_EXIST') return { ok: true, paid: false };
+    return { ok: false, error: `${resp.sub_code ?? resp.code}: ${resp.sub_msg ?? resp.msg}` };
+  }
+  const st = String(resp.trade_status || '');
+  return { ok: true, paid: st === 'TRADE_SUCCESS' || st === 'TRADE_FINISHED', tradeNo: resp.trade_no ?? null };
+}
+
 /** 验证异步通知签名（RSA2） */
 export async function alipayVerifyNotify(
   publicKey: string,
@@ -81,7 +123,7 @@ export async function alipayVerifyNotify(
 
 export function alipayEnabled(s: SiteSettings): boolean {
   const a = s.pay.alipay;
-  return !!(s.pay.enabled && a.enabled && a.appId && a.privateKey && a.publicKey);
+  return !!(a.enabled && a.appId && a.privateKey && a.publicKey);
 }
 
 /** 电脑网站支付 / 手机网站支付：签名后拼成跳转地址，直接 302 过去 */

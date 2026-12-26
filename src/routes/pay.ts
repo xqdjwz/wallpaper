@@ -3,7 +3,7 @@ import type { Album, Env, Order } from '../types';
 import { getSettings } from '../settings';
 import { ensureBuyerToken, getBuyerToken } from '../auth';
 import { money, money as moneyFmt } from '../view';
-import { alipayEnabled, alipayPrecreate, alipayRedirect, alipayVerifyNotify } from '../pay/alipay';
+import { alipayEnabled, alipayPrecreate, alipayQuery, alipayRedirect, alipayVerifyNotify } from '../pay/alipay';
 import { epayEnabled, epaySubmitUrl, epayTypes, epayVerify } from '../pay/epay';
 import { hashpayCreate, hashpayDecryptCallback, hashpayEnabled } from '../pay/hashpay';
 import { newTradeNo, nowSec } from '../util';
@@ -35,12 +35,12 @@ export function registerPayRoutes(app: Hono<{ Bindings: Env }>) {
     const album = await c.env.DB.prepare('SELECT * FROM albums WHERE id = ? AND visible = 1')
       .bind(albumId)
       .first<Album>();
-    if (!album) return c.json({ error: '相册不存在' }, 404);
-    if (album.price <= 0) return c.json({ error: '该相册无需购买' }, 400);
+    if (!album) return c.json({ error: '类目不存在' }, 404);
+    if (album.price <= 0) return c.json({ error: '该类目无需购买' }, 400);
 
     const buyer = ensureBuyerToken(c);
     const ip = (c.req.header('cf-connecting-ip') || (c.req.header('x-forwarded-for') || '').split(',')[0] || '').trim();
-    const outTradeNo = newTradeNo('PB');
+    const outTradeNo = newTradeNo('WP');
     const origin = new URL(c.req.url).origin;
     const subject = `${settings.siteName} - ${album.title}`;
 
@@ -123,21 +123,38 @@ export function registerPayRoutes(app: Hono<{ Bindings: Env }>) {
     }
   });
 
-  /* 前端轮询支付状态 */
+  /* 前端轮询支付状态：异步通知没到（被墙 / 回调失败）时主动向支付宝查单兜底 */
   app.get('/api/pay/status', async (c) => {
     const no = c.req.query('no') || '';
     const order = await getOrder(c.env, no);
     if (!order) return c.json({ paid: false });
     const buyer = getBuyerToken(c);
     const mine = !order.buyer || order.buyer === buyer;
+    if (order.status !== 'paid' && order.channel.startsWith('alipay')) {
+      const settings = await getSettings(c.env);
+      if (alipayEnabled(settings)) {
+        const q = await alipayQuery(settings.pay.alipay, no).catch(() => null);
+        if (q?.ok && q.paid) {
+          await markPaid(c.env, no, q.tradeNo ?? null, { source: 'query', ...q });
+          order.status = 'paid';
+        }
+      }
+    }
     return c.json({ paid: order.status === 'paid' && mine, status: order.status, amount: money(order.amount) });
   });
 
-  /* 支付完成返回页 */
+  /* 支付完成返回页：跳回类目前先主动查一次单，避免异步通知延迟导致没解锁 */
   app.get('/pay/return/:no', async (c) => {
     const no = c.req.param('no');
     const order = await getOrder(c.env, no);
     if (!order) return c.redirect('/');
+    if (order.status !== 'paid' && order.channel.startsWith('alipay')) {
+      const settings = await getSettings(c.env);
+      if (alipayEnabled(settings)) {
+        const q = await alipayQuery(settings.pay.alipay, no).catch(() => null);
+        if (q?.ok && q.paid) await markPaid(c.env, no, q.tradeNo ?? null, { source: 'query', ...q });
+      }
+    }
     const album = order.album_id
       ? await c.env.DB.prepare('SELECT slug FROM albums WHERE id = ?').bind(order.album_id).first<{ slug: string }>()
       : null;

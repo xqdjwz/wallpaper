@@ -104,7 +104,7 @@ export async function hashpayDecryptCallback(
 
 export function hashpayEnabled(s: SiteSettings): boolean {
   const h = s.pay.hashpay;
-  return !!(s.pay.enabled && h.enabled && h.baseUrl && h.merchantId && h.privateKey);
+  return !!(h.enabled && h.baseUrl && h.merchantId && h.privateKey);
 }
 
 export function b64(bytes: Uint8Array): string {

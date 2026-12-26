@@ -125,7 +125,7 @@ export const DEFAULT_SETTINGS: SiteSettings = {
     secret: '',
   },
   pay: {
-    enabled: false,
+    enabled: true,
     currency: 'CNY',
     freeCount: 3,
     videoFreeSeconds: 60,

@@ -17,7 +17,7 @@ import { APP_VERSION, GITHUB_REPO, GITHUB_RAW } from '../version';
 import { newTradeNo, nowSec, randomHex, sha256Hex, slugify } from '../util';
 
 const MAX_UPLOAD = 25 * 1024 * 1024;
-const MAX_VIDEO = 50 * 1024 * 1024;
+const MAX_VIDEO = 100 * 1024 * 1024;
 const TG_DOWNLOAD_LIMIT = 20 * 1024 * 1024;
 
 function hammingHex(a: string, b: string): number {
@@ -295,21 +295,18 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
     const limit = isVideo ? MAX_VIDEO : MAX_UPLOAD;
     if (orig.size > limit) {
       return c.json(
-        { error: `${isVideo ? '视频' : '图片'}不能超过 ${Math.round(limit / 1024 / 1024)}MB` },
+        { error: `${isVideo ? '动态壁纸' : '图片'}不能超过 ${Math.round(limit / 1024 / 1024)}MB` },
         413,
       );
     }
 
-    // Telegram 托管 Bot API 只能下载 20MB 内的文件；较大视频同时存 R2，确保网站可播放。
+    // 动态壁纸（视频）默认直接存 R2：网站用 <video> 播放，不依赖 Telegram；
+    // 只有勾选了「同时备份到频道」或显式选了 tg 才额外发一份到频道。
     const storeMode = String(form.get('store') || '');
-    const toR2 = isVideo ? storeMode === 'r2' || orig.size > TG_DOWNLOAD_LIMIT : storeMode !== 'tg';
-    const toTg = isVideo ? storeMode !== 'r2' || settings.tg.backupOnUpload : settings.tg.backupOnUpload;
-    if (isVideo && storeMode !== 'r2' && !/^video\/mp4(?:;|$)/.test(orig.mime)) {
-      return c.json({ error: 'Telegram 频道原生播放需要 MP4，请上传 MP4 视频或改存 R2' }, 415);
-    }
-    if (isVideo && storeMode !== 'r2' && (!settings.tg.enabled || !settings.tg.token || !settings.tg.chatId)) {
-      return c.json({ error: '视频默认存频道群组，请先在「Telegram」里配置 bot 与频道，或改选存到 R2' }, 400);
-    }
+    const toR2 = isVideo ? true : storeMode !== 'tg';
+    const toTg = isVideo
+      ? storeMode === 'tg' || settings.tg.backupOnUpload
+      : settings.tg.backupOnUpload;
 
     const hash = await sha256Hex(orig.bytes);
     const sig = String(form.get('sig') || '').trim().toLowerCase().replace(/[^0-9a-f]/g, '').slice(0, 64);
@@ -418,13 +415,16 @@ export function registerAdminApi(app: Hono<{ Bindings: Env }>) {
         }
         return up;
       };
-      // 选择 Telegram 默认存储时，必须确认 Telegram 返回了可播放的视频消息。
-      if (isVideo && storeMode !== 'r2') {
+      if (isVideo && storeMode === 'tg') {
+        // 显式要求存频道时，必须确认 Telegram 返回了可播放的视频消息（需 MP4）
+        if (!/^video\/mp4(?:;|$)/.test(orig.mime)) {
+          return c.json({ error: 'Telegram 频道原生播放需要 MP4；动态壁纸存 R2 不需要转码，请改选存到 R2' }, 415);
+        }
         const up = await doUpload();
         if (!up) {
           await c.env.DB.prepare('DELETE FROM photos WHERE id = ?').bind(id).run();
           await deleteObjects(c.env, [origKey, dispKey, posterKey]);
-          return c.json({ error: '视频发送到频道失败或格式不可播放，请上传 MP4 或改存 R2' }, 502);
+          return c.json({ error: '视频发送到频道失败，请改存 R2' }, 502);
         }
       } else {
         c.executionCtx.waitUntil(doUpload());
