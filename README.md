@@ -55,10 +55,10 @@ npm run deploy
 
 ### 推送到 GitHub
 
-仓库地址：`https://github.com/Museumss/wallpaper`（首次推送前先在 GitHub 建同名仓库）
+仓库地址：`https://github.com/xqdjwz/wallpaper`
 
 ```bash
-git remote add origin https://github.com/Museumss/wallpaper.git
+git remote add origin https://github.com/xqdjwz/wallpaper.git
 git add -A && git commit -m "Wallpaper site"
 git push -u origin main
 ```
